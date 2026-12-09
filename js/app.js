@@ -988,9 +988,9 @@ function getStudentSectionAccess(level,section){
   return !(own && Object.prototype.hasOwnProperty.call(own,key) && own[key]===false);
 }
 function studentPageLevelRequirement(){
-  if(["a2-level-home","a2-lesson-html","a2-course-content","a2-test-html"].includes(page))return "A2";
+  if(["a2-level-home","a2-lesson-html","a2-course-content","a2-test-html","a2-grammar-empty"].includes(page))return "A2";
   if(["upper-level-home","upper-level-section","upper-level-course-lesson","upper-level-training-skill","upper-level-muendlich-subsection","upper-level-muendlich-model"].includes(page))return upperLevelInfo();
-  if(["level-home","lessons","lesson-hub","lesson-podcasts","podcasts","podcast-player","tests","test-categories","standalone-lesson-test","lesson-section-html","lesson","interactive-lesson-poster","dialogue","intro-dialogue","numbers","essen","freizeit","stadt","family-tree","category","learning","test","test-result"].includes(page))return "A1";
+  if(["level-home","lessons","lesson-hub","lesson-grammar-empty","lesson-podcasts","podcasts","podcast-player","tests","test-categories","standalone-lesson-test","lesson-section-html","lesson","interactive-lesson-poster","dialogue","intro-dialogue","numbers","essen","freizeit","stadt","family-tree","category","learning","test","test-result"].includes(page))return "A1";
   return "";
 }
 function studentPageSectionRequirement(){
@@ -2128,6 +2128,25 @@ const UPPER_LEVEL_TRAINING_SKILLS=[
   {id:"muendlich",label:"Mündlich",arabic:"الامتحان الشفهي",description:"الحديث وعرض الأفكار والمناقشة والتعبير عن الرأي.",icon:"💬",tone:"purple"}
 ];
 
+// B2 Hören: the real exercise HTML files supplied for pages/B2/horen/.
+// Text 03 is intentionally omitted because it was not present in the supplied file list.
+const B2_HOEREN_TRAINING_FILES=[
+  {number:"01",file:"Hoeren_Zahlen_Text01_mit_Loesungen.html"},
+  {number:"02",file:"Hoeren_Zahlen_Text02_mit_Loesungen.html"},
+  {number:"04",file:"Hoeren_Zahlen_Text04_mit_Loesungen.html"},
+  {number:"05",file:"Hoeren_Zahlen_Text05_mit_Loesungen.html"},
+  {number:"06",file:"Hoeren_Zahlen_Text06_mit_Loesungen.html"},
+  {number:"07",file:"Hoeren_Zahlen_Text07_mit_Loesungen.html"},
+  {number:"08",file:"Hoeren_Zahlen_Text08_mit_Loesungen.html"},
+  {number:"09",file:"Hoeren_Zahlen_Text09_mit_Loesungen.html"},
+  {number:"10",file:"Hoeren_Zahlen_Text10_mit_Loesungen.html"},
+  {number:"11",file:"Hoeren_Zahlen_Text11_mit_Loesungen.html"},
+  {number:"12",file:"Hoeren_Zahlen_Text12_mit_Loesungen.html"},
+  {number:"13",file:"Hoeren_Zahlen_Text13_mit_Loesungen.html"},
+  {number:"14",file:"Hoeren_Zahlen_Text14_mit_Loesungen.html"},
+  {number:"15",file:"Hoeren_Zahlen_Text15_mit_Loesungen.html"}
+];
+
 // Mündlich: four separate training areas for both B1 and B2.
 // Their content is loaded only when actual lesson/exam resources are registered.
 const UPPER_LEVEL_MUENDLICH_SECTIONS=[
@@ -2330,12 +2349,26 @@ function renderUpperLevelTrainingSkill(){
   // Future training HTML can be added to the level-specific resource list.
   // Do not display invented scores, audio or exam papers before they exist.
   if(skill.id==="muendlich")return renderUpperLevelMuendlichMenu(level,skill);
-  const resources=(UPPER_LEVEL_RESOURCE_LISTS[level]?.training||[]).filter(item=>item.skill===skill.id);
-  const items=resources.map((item,index)=>`<article class="upper-level-resource">
-    <span class="upper-level-resource-index">${index+1}</span>
-    <div><strong>${escapeHtml(item.title||skill.label)}</strong><small>${escapeHtml(item.description||"")}</small></div>
-    <span class="upper-level-resource-arrow" aria-hidden="true">↗</span>
-  </article>`).join("");
+  const isB2Hoeren=level==="B2" && skill.id==="hoeren";
+  const resources=isB2Hoeren
+    ? B2_HOEREN_TRAINING_FILES
+    : (UPPER_LEVEL_RESOURCE_LISTS[level]?.training||[]).filter(item=>item.skill===skill.id);
+  const items=resources.map((item,index)=>{
+    if(isB2Hoeren){
+      const path=`pages/B2/horen/${item.file}`;
+      const href=escapeHtml(managedPageAssetUrl(path));
+      return `<a class="upper-level-resource upper-level-resource-link" href="${href}" aria-label="فتح Hören Text ${item.number}">
+        <span class="upper-level-resource-index">${item.number}</span>
+        <div><strong dir="ltr">Hören – Text ${item.number}</strong><small>Training Prüfung · B2 · Mit Lösungen</small></div>
+        <span class="upper-level-resource-arrow" aria-hidden="true">↗</span>
+      </a>`;
+    }
+    return `<article class="upper-level-resource">
+      <span class="upper-level-resource-index">${index+1}</span>
+      <div><strong>${escapeHtml(item.title||skill.label)}</strong><small>${escapeHtml(item.description||"")}</small></div>
+      <span class="upper-level-resource-arrow" aria-hidden="true">↗</span>
+    </article>`;
+  }).join("");
   const content=`<section class="upper-level-course-style upper-level-training-detail" dir="rtl">
     <div class="lesson-detail-hero upper-level-shared-hero">
       <div class="lesson-detail-hero-copy">
@@ -3362,8 +3395,9 @@ function renderA2LessonHtmlPage(){
   const stages=[
     {id:"explanation",number:"1",title:"شرح الدرس",desc:`تعلّم أهم العبارات حول ${lesson.arabic} مع شرح وأمثلة واضحة.`,icon:"📖",tone:"blue",status:"ابدأ الآن",statusIcon:"▶"},
     {id:"vocabulary",number:"2",title:"المفردات المهمة",desc:"أهم الكلمات مع النطق والترجمة والأمثلة.",icon:"🏷️",tone:"green",status:"المفردات",statusIcon:"Aa"},
-    {id:"practice",number:"3",title:"تمارين تطبيقية",desc:lesson.test?"حل الاختبار التفاعلي الخاص بهذا الدرس وتعرّف على نتيجتك.":"اختبر فهمك وطبّق ما تعلّمته في الدرس.",icon:"📝",tone:"amber",status:lesson.test?"ابدأ الاختبار":"تدرّب",statusIcon:"✓"},
-    {id:"speaking",number:"4",title:"المحادثة العملية",desc:"تدرّب على الحوار باستعمال مفردات وتعبيرات هذا الدرس.",icon:"🤖",tone:"pink",status:"تحدّث",statusIcon:"💬"}
+    {id:"grammar",number:"3",title:"Grammatik",desc:"القواعد اللغوية",icon:"📘",tone:"purple",status:"القواعد",statusIcon:"Aa"},
+    {id:"practice",number:"4",title:"تمارين تطبيقية",desc:lesson.test?"حل الاختبار التفاعلي الخاص بهذا الدرس وتعرّف على نتيجتك.":"اختبر فهمك وطبّق ما تعلّمته في الدرس.",icon:"📝",tone:"amber",status:lesson.test?"ابدأ الاختبار":"تدرّب",statusIcon:"✓"},
+    {id:"speaking",number:"5",title:"المحادثة العملية",desc:"تدرّب على الحوار باستعمال مفردات وتعبيرات هذا الدرس.",icon:"🤖",tone:"pink",status:"تحدّث",statusIcon:"💬"}
   ];
   const stageMarkup=stages.map((stage,index)=>`
     <button type="button" class="lesson-detail-stage lesson-detail-stage-${stage.tone} ${index===0?"is-primary":""}"
@@ -10146,6 +10180,8 @@ function getLessonSectionPagePath(section, lessonNo){
     const assigned = normalizeManagedPagePath(routes[String(no)] || "");
     if(assigned) return assigned;
   }
+  // A1 lessons 1–4 use the new standalone course pages.
+  if(section === "course" && no <= 4) return `pages/Kurs/lektion-${no}-kurs.html`;
   return `pages/${config.folder}/lektion-${no}-${config.suffix}.html`;
 }
 function openLessonSectionPage(section){
@@ -10185,6 +10221,26 @@ function renderLessonSectionHtmlPage(){
   }
 }
 
+function renderEmptyLessonGrammar(level){
+  const no=level==="A2"?Number(currentA2LessonNo):lessonNumber();
+  if(!getStudentLessonAccess(no-1,level)){
+    page=level==="A2"?"a2-level-home":"level-home";
+    return render();
+  }
+  app.innerHTML=`<div class="student-app lesson-detail-app" dir="rtl">
+    <main class="student-main lesson-detail-main">
+      <section class="lesson-detail-page" aria-label="Grammatik">
+        <header class="lesson-detail-topbar">
+          <button type="button" class="lesson-detail-back" data-action="back" aria-label="رجوع">←</button>
+          <div class="lesson-detail-level-label"><strong>${level}</strong><span>الدرس ${no}</span></div>
+        </header>
+        <h1 class="lesson-grammar-title" dir="ltr">Grammatik</h1>
+        <div class="lesson-grammar-empty-content"></div>
+      </section>
+    </main>
+  </div>`;
+}
+
 function renderLessonHub(){
   const unlocked=getStudentLessonAccess(currentLesson);
   if(!unlocked){
@@ -10220,8 +10276,9 @@ function renderLessonHub(){
   const stages=[
     {id:"explanation",number:"1",title:"شرح الدرس",desc:`تعلّم أهم العبارات حول ${arabicTitle} مع شرح وأمثلة واضحة.`,icon:"📖",tone:"blue",status:"ابدأ الآن",statusIcon:"▶"},
     {id:"vocabulary",number:"2",title:"المفردات المهمة",desc:"أهم الكلمات مع النطق والترجمة والأمثلة.",icon:"🏷️",tone:"green",status:"المفردات",statusIcon:"Aa"},
-    {id:"practice",number:"3",title:"تمارين تطبيقية",desc:hasDedicatedLessonTest?"حل الاختبار التفاعلي الخاص بهذا الدرس وتعرّف على نتيجتك.":"اختبر فهمك وطبّق ما تعلّمته في الدرس.",icon:"📝",tone:"amber",status:hasDedicatedLessonTest?"ابدأ الاختبار":"تدرّب",statusIcon:"✓"},
-    {id:"speaking",number:"4",title:"المحادثة العملية",desc:"تدرّب على الحوار مع المعلّم الذكي وصحّح جملك.",icon:"🤖",tone:"pink",status:"تحدّث",statusIcon:"💬"}
+    {id:"grammar",number:"3",title:"Grammatik",desc:"القواعد اللغوية",icon:"📘",tone:"purple",status:"القواعد",statusIcon:"Aa"},
+    {id:"practice",number:"4",title:"تمارين تطبيقية",desc:hasDedicatedLessonTest?"حل الاختبار التفاعلي الخاص بهذا الدرس وتعرّف على نتيجتك.":"اختبر فهمك وطبّق ما تعلّمته في الدرس.",icon:"📝",tone:"amber",status:hasDedicatedLessonTest?"ابدأ الاختبار":"تدرّب",statusIcon:"✓"},
+    {id:"speaking",number:"5",title:"المحادثة العملية",desc:"تدرّب على الحوار مع المعلّم الذكي وصحّح جملك.",icon:"🤖",tone:"pink",status:"تحدّث",statusIcon:"💬"}
   ];
   const stageMarkup=stages.map((stage,index)=>`
     <button type="button" class="lesson-detail-stage lesson-detail-stage-${stage.tone} ${index===0?"is-primary":""}"
@@ -11274,6 +11331,8 @@ function render(){
   if(page==="a2-test-html") return renderA2TestHtmlPage();
   if(page==="lessons") return renderLessons();
   if(page==="lesson-hub") return renderLessonHub();
+  if(page==="lesson-grammar-empty") return renderEmptyLessonGrammar("A1");
+  if(page==="a2-grammar-empty") return renderEmptyLessonGrammar("A2");
   if(page==="lesson-podcasts"){podcastReturnPage="lesson-hub";podcastFilterLesson=lessonNumber();page="podcasts";return renderPodcasts();}
   if(page==="podcasts") return renderPodcasts();
   if(page==="podcast-player") return renderPodcastPlayer();
@@ -11345,6 +11404,8 @@ function back(){
     document.documentElement.classList.remove("challenge-fullscreen-open");document.body.classList.remove("challenge-fullscreen-open");
     page=podcastReturnPage||"levels";podcastFilterLesson=null;activePodcastSelection=null;activePodcastFile=null;activePodcastLoading=false;activePodcastError="";
   }
+  else if(page==="lesson-grammar-empty") page="lesson-hub";
+  else if(page==="a2-grammar-empty") page="a2-lesson-html";
   else if(page==="lesson-hub") page=lessonHubReturnPage||"level-home";
   else if(page==="lesson-podcasts"){page="podcasts";podcastReturnPage="lesson-hub";podcastFilterLesson=lessonNumber();}
   else if(page==="podcast-player") page="podcasts";
@@ -12039,6 +12100,7 @@ document.addEventListener("click",function(event){
   }
   else if(action==="a2-stage-open"){
     const stage=el.dataset.stage||"explanation";
+    if(stage==="grammar"){page="a2-grammar-empty";render();return;}
     if(stage==="vocabulary"){
       studentResultsReturnPage="a2-lesson-html";
       studentVocabularyReviewLevel="A2";
@@ -12848,17 +12910,11 @@ document.addEventListener("click",function(event){
   else if(action==="lesson-stage-open"){
     if(!getStudentLessonAccess(currentLesson)){showToast("هاد الدرس مقفل حالياً من طرف الإدارة.");return;}
     const stage=el.dataset.stage||"explanation";
+    if(stage==="grammar"){page="lesson-grammar-empty";render();return;}
     if(stage==="explanation"){
       activeVerbCard=null;
-      if([4,5,6,7,8,9].includes(currentLesson)){openLessonSectionPage("course");return;}
-      const coursePath=getLessonSectionPagePath("course",lessonNumber());
-      if(window.location.protocol==="file:"){
-        courseReturnPage="lesson-hub";page="lesson";render();return;
-      }
-      fetch(managedPageAssetUrl(coursePath)||coursePath,{method:"HEAD",cache:"no-store"}).then(response=>{
-        if(response.ok && (response.headers.get("content-type")||"").includes("html"))openLessonSectionPage("course");
-        else {courseReturnPage="lesson-hub";page="lesson";render();}
-      }).catch(()=>{courseReturnPage="lesson-hub";page="lesson";render();});
+      // Always open the standalone course, including the new A1 lessons 1–4.
+      openLessonSectionPage("course");
       return;
     }
     if(stage==="vocabulary"){
