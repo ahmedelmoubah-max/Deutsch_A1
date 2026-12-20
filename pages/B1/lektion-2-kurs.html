@@ -343,10 +343,21 @@ body{margin:0!important}
 .audio-card audio{width:100%;height:42px}
 </style>
 
+<style id="b1CourseBackStyle">
+.shell>.top{display:grid!important;grid-template-columns:46px minmax(0,1fr) 46px;align-items:center!important;gap:12px;direction:ltr}
+.shell>.top>h1{min-width:0;overflow-wrap:anywhere;grid-column:2}
+.shell>.top>#deutschLessonInternalExit.b1-course-back{grid-column:1;grid-row:1;display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:44px;height:44px;min-height:44px;margin:0;padding:0;border:1px solid #bad9f2;border-radius:13px;background:#fff;color:#1766b5;font:700 26px/1 Arial,sans-serif;box-shadow:0 3px 12px #24598a18;cursor:pointer;direction:ltr;text-decoration:none}
+#deutschLessonInternalExit[hidden]{display:none!important}
+.shell>.top:has(#deutschLessonInternalExit[hidden]){grid-template-columns:minmax(0,1fr)!important}
+.shell>.top:has(#deutschLessonInternalExit[hidden])>h1{grid-column:1}
+.shell>.top>#deutschLessonInternalExit.b1-course-back:hover{background:#e9f4ff;color:#0c4b90}
+.shell>.top>#deutschLessonInternalExit.b1-course-back:focus-visible{outline:3px solid #efac4e;outline-offset:2px}
+@media(max-width:560px){.shell>.top{grid-template-columns:44px minmax(0,1fr);gap:8px}.shell>.top>h1{font-size:clamp(18px,5vw,24px)}}
+</style>
 </head>
 <body>
 <main class="shell">
- <header class="top"><h1 lang="de" dir="ltr">Wortschatz – Wohnen &amp; Kundenservice</h1></header>
+ <header class="top"><a href="../../../index.html#return=b1-kurs" target="_top" id="deutschLessonInternalExit" class="b1-course-back" data-b1-back="true" title="رجوع إلى دروس B1" aria-label="رجوع إلى قائمة دروس B1">←</a><h1 lang="de" dir="ltr">Wortschatz – Wohnen &amp; Kundenservice</h1></header>
 
 <section class="audio-card" aria-label="النطق المنفصل للمفردات والجمل الألمانية">
   <div class="audio-card-title">النطق المنفصل للمفردات والجمل الألمانية</div>
@@ -611,13 +622,20 @@ function navigate(index){
 }
 document.getElementById('practice').addEventListener('click',startQuiz);
 renderSlides();
-try{const saved=JSON.parse(localStorage.getItem('wohnen-kundenservice-v1')||'null');if(saved){saved.progress?.forEach((p,i)=>{if(progress[i])progress[i]={done:!!p.done,score:Number(p.score)||0}});let firstIncomplete=progress.findIndex(p=>!p.done);
+// The platform saves progress per student via its existing B1 course bridge.
+const managedB1Launch=window.parent!==window && new URLSearchParams(location.search).has('deutsch-resume-v');
+if(!managedB1Launch) try{const saved=JSON.parse(localStorage.getItem('wohnen-kundenservice-v1')||'null');if(saved){saved.progress?.forEach((p,i)=>{if(progress[i])progress[i]={done:!!p.done,score:Number(p.score)||0}});let firstIncomplete=progress.findIndex(p=>!p.done);
  if(firstIncomplete<0)firstIncomplete=SECTIONS.length-1;
  else for(let i=firstIncomplete+1;i<progress.length;i++)progress[i]={done:false,score:0};
  current=Math.min(firstIncomplete,Math.max(0,Math.trunc(Number(saved.current)||0)));}}catch(e){}
 goTo(current);
-function persist(){try{localStorage.setItem('wohnen-kundenservice-v1',JSON.stringify({current,progress}));}catch(e){}}
+function persist(){if(managedB1Launch)return;try{localStorage.setItem('wohnen-kundenservice-v1',JSON.stringify({current,progress}));}catch(e){}}
 document.addEventListener('click',()=>setTimeout(persist,0));window.addEventListener('pagehide',persist);
+// The anchor's native href returns directly to the existing index.html B1 Kurs route.
+const b1ReturnLink=document.getElementById('deutschLessonInternalExit');
+if(window.parent!==window && new URLSearchParams(location.search).has('b1-host-back'))b1ReturnLink.hidden=true;
+b1ReturnLink.addEventListener('click',persist);
+
 
 
 </script>
