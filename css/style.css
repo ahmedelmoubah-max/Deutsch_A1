@@ -10244,3 +10244,95 @@ html.deutsch-night-mode .student-app .student-topbar strong{color:#fff!important
   outline-offset:3px;
 }
 .upper-level-resource-link:active{transform:translateY(0)}
+
+
+/* A1 Lektion 8 — standalone grammar lesson links */
+.lesson-grammar-links{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:14px;
+  align-items:stretch;
+  margin:8px 0 20px;
+}
+.lesson-grammar-link-card{
+  min-width:0;
+  min-height:142px;
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:17px 15px;
+  color:#203050;
+  text-decoration:none;
+  background:linear-gradient(145deg,#fff 0%,#faf7ff 100%);
+  border:1px solid #e5dcf5;
+  border-radius:19px;
+  box-shadow:0 7px 20px rgba(67,43,117,.07);
+  transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease;
+}
+.lesson-grammar-link-card:hover{
+  transform:translateY(-3px);
+  border-color:#bda4e5;
+  box-shadow:0 12px 25px rgba(67,43,117,.12);
+}
+.lesson-grammar-link-icon{
+  width:48px;
+  height:48px;
+  flex:0 0 48px;
+  display:grid;
+  place-items:center;
+  border-radius:15px;
+  background:#f0e7ff;
+  color:#7029b2;
+  font-size:23px;
+}
+.lesson-grammar-link-copy{
+  min-width:0;
+  flex:1;
+  display:grid;
+  gap:7px;
+}
+.lesson-grammar-link-copy strong{
+  display:block;
+  color:#38205c;
+  font-size:15px;
+  line-height:1.4;
+  text-align:left;
+  overflow-wrap:anywhere;
+}
+.lesson-grammar-link-copy small{
+  display:block;
+  color:#6d6280;
+  font-size:12px;
+  line-height:1.5;
+  text-align:right;
+}
+.lesson-grammar-link-copy em{
+  color:#7440ad;
+  font-size:11px;
+  font-style:normal;
+  font-weight:850;
+}
+.lesson-grammar-link-arrow{
+  flex:0 0 auto;
+  color:#8752c1;
+  font-size:22px;
+  font-weight:900;
+}
+@media(max-width:850px){
+  .lesson-grammar-links{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:560px){
+  .lesson-grammar-links{grid-template-columns:1fr;gap:10px}
+  .lesson-grammar-link-card{min-height:104px;padding:13px}
+  .lesson-grammar-link-icon{width:42px;height:42px;flex-basis:42px}
+  .lesson-grammar-link-copy strong{font-size:14px}
+}
+
+
+/* B1 course back navigation belongs to the host, not the embedded lesson. */
+.challenge-fullscreen-shell.lesson-section-fullscreen-shell.b1-course-host{--b1-host-height:56px}
+.b1-course-host-bar{position:absolute;inset:0 0 auto;height:var(--b1-host-height);display:flex;align-items:center;gap:12px;padding:6px 14px;direction:ltr;background:#f4f8ff;border-bottom:1px solid #d7e5f7;color:#214b8f;font:700 15px Tahoma,Arial,sans-serif;z-index:2;box-sizing:border-box}
+.b1-host-back{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;border:1px solid #d0e0f5;border-radius:13px;background:white;color:#2458ad;font:700 25px/1 Arial,sans-serif;text-decoration:none;cursor:pointer;pointer-events:auto;box-shadow:0 3px 13px #253a7412}
+.b1-host-back:hover{background:#eaf2ff}
+.b1-host-back:focus-visible{outline:3px solid #f1b34c;outline-offset:2px}
+.challenge-fullscreen-shell.lesson-section-fullscreen-shell.b1-course-host>iframe{inset:var(--b1-host-height) 0 0!important;height:calc(100% - var(--b1-host-height))!important;z-index:1}

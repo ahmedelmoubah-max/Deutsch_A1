@@ -306,6 +306,8 @@ const podcastLibrary = [
 ];
 
 const managedHtmlPageDefinitions = [
+  {path:"pages/Kurs/B1/lektion-1-kurs.html",title:"B1 – Lektion 1: Menschen & Arbeitswelt",group:"Kurs B1"},
+  {path:"pages/Kurs/B1/lektion-2-kurs.html",title:"B1 – Lektion 2: Wohnen & Kundenservice",group:"Kurs B1"},
   {path:"pages/B2/training/oesd-b2-bildbeschreibung.html",title:"ÖSD B2 – Bildbeschreibung",group:"B2 · Training Prüfung · Prüfungsmodelle"},
   {path:"pages/B2/training/oesd-b2-familie-zusammenleben.html",title:"ÖSD B2 – Familie und Zusammenleben",group:"B2 · Training Prüfung · Prüfungsmodelle"},
   {path:"pages/B2/training/oesd-b2-studium-lernen.html",title:"ÖSD B2 – Studium und Lernen",group:"B2 · Training Prüfung · Prüfungsmodelle"},
@@ -1258,6 +1260,22 @@ let currentA2TestNo = 1;
 let a2TestReturnPage = "a2-level-home";
 let lessonSectionType = "course";
 let lessonSectionReturnPage = "lesson-hub";
+// Returning from one of the standalone Lektion 8 grammar exercises must land
+// on the lesson-content screen (not on the intermediate Grammatik link list).
+const LESSON8_GRAMMAR_RETURN_KEY = "deutsch_a1_lesson8_grammar_return_to_content";
+let lesson8GrammarReturnApplied = false;
+function consumeLesson8GrammarReturn(){
+  let pending = false;
+  try{ pending = sessionStorage.getItem(LESSON8_GRAMMAR_RETURN_KEY) === "1"; }catch(error){}
+  if(!pending || !currentUser || currentUser.role !== "student") return false;
+  try{ sessionStorage.removeItem(LESSON8_GRAMMAR_RETURN_KEY); }catch(error){}
+  currentLesson = 7;
+  rememberHomeLesson(7);
+  selectedLevel = "A1.2";
+  page = "lesson-hub";
+  lesson8GrammarReturnApplied = true;
+  return true;
+}
 let currentPodcastId = "";
 let podcastFilterLesson = null;
 let activePodcastSelection = null;
@@ -1554,6 +1572,12 @@ function setStudentPageForTab(tab){
 function applyTabFromHash(){
   try{
     const route=new URLSearchParams(window.location.hash.replace(/^#/,""));
+    if(route.get("return")==="b1-kurs"){
+      // Keep this route through both Firebase auth/login callbacks. Consuming it
+      // in the first callback can allow the second callback to reset to Home.
+      prepareUpperLevelKursReturn("B1");
+      return true;
+    }
     if(route.get("return")==="b2-muendlich"){
       // V49: restore the exact B2/Mündlich menu after same-tab speaking training.
       upperLevelSelected="B2";
@@ -1866,7 +1890,7 @@ function openAssignedDailyTaskDefault(task){
     }else if(level==="A2"){
       currentA2LessonNo=lessonNo;page="a2-lesson-html";
     }else{
-      upperLevelSelected=level;upperLevelSelectedLessonNo=lessonNo;page="upper-level-course-lesson";
+      upperLevelSelected=level;upperLevelSelectedSection="kurs";upperLevelSelectedLessonNo=lessonNo;page="upper-level-course-lesson";
     }
   }else if(stage==="vocabulary"){
     if(level==="B1"||level==="B2"){
@@ -2108,7 +2132,10 @@ const UPPER_LEVEL_SECTIONS=[
   {id:"pruefungen",label:"Prüfungen",arabic:"الامتحانات",description:"نماذج واختبارات شاملة للمستوى",icon:"🏆",tone:"purple"}
 ];
 const UPPER_LEVEL_RESOURCE_LISTS={
-  B1:{kurs:[],teste:[],training:[],pruefungen:[]},
+  B1:{kurs:[
+    {number:1,title:"Menschen & Arbeitswelt",arabic:"الأشخاص وعالم العمل",description:"Menschen & Arbeitswelt · Wortschatz, Audio und Übungen",icon:"👥",path:"pages/Kurs/B1/lektion-1-kurs.html"},
+    {number:2,title:"Wohnen & Kundenservice",arabic:"السكن وخدمة الزبناء",description:"Wohnen & Kundenservice · Wortschatz, Audio und Übungen",icon:"🏡",path:"pages/Kurs/B1/lektion-2-kurs.html"}
+  ],teste:[],training:[],pruefungen:[]},
   B2:{kurs:[],teste:[],training:[
     {skill:"muendlich",subsection:"models",title:"Bildbeschreibung",description:"ÖSD B2 · وصف الصورة",path:"pages/B2/training/oesd-b2-bildbeschreibung.html"},
     {skill:"muendlich",subsection:"models",title:"Familie und Zusammenleben",description:"ÖSD B2 · الأسرة والعيش المشترك",path:"pages/B2/training/oesd-b2-familie-zusammenleben.html"},
@@ -2269,9 +2296,16 @@ function renderUpperLevelCourseLesson(){
     // Future registered lesson pages can reuse the same native fullscreen iframe integration.
     document.documentElement.classList.add("challenge-fullscreen-open");
     document.body.classList.add("challenge-fullscreen-open");
-    app.innerHTML=`<div class="challenge-fullscreen-shell lesson-section-fullscreen-shell">
+    const b1NativeHost=level==="B1";
+    app.innerHTML=`<div class="challenge-fullscreen-shell lesson-section-fullscreen-shell${b1NativeHost?" b1-course-host":""}">
+      ${b1NativeHost?`<header class="b1-course-host-bar"><a id="b1HostBack" class="b1-host-back" href="#return=b1-kurs" aria-label="رجوع إلى قائمة دروس B1" title="رجوع إلى دروس B1">←</a><span>B1 · Lektion ${no}</span></header>`:""}
       <iframe id="upperLevelCourseFrame" title="${escapeHtml(`${level} · Lektion ${no}`)}" loading="eager" allow="autoplay; fullscreen"></iframe>
     </div>`;
+    const hostBack=document.getElementById("b1HostBack");
+    if(hostBack)hostBack.addEventListener("click",event=>{
+      event.preventDefault();
+      returnToUpperLevelKurs("B1");
+    });
     const frame=document.getElementById("upperLevelCourseFrame");
     if(frame){trackCourseIframe(frame,level,no);loadManagedPageIntoFrame(frame,lesson.path);}
     return;
@@ -2292,6 +2326,23 @@ function renderUpperLevelCourseLesson(){
     <button type="button" class="upper-level-return" data-action="upper-level-course-back">رجوع لدروس ${escapeHtml(level)} <span aria-hidden="true">←</span></button>
   </section>`;
   app.innerHTML=pageShell(`Kurs ${level}`,`Lektion ${no}`,"دروس المستوى",content);
+}
+// Return to the exact upper-level Kurs lesson grid (not the last open section).
+function prepareUpperLevelKursReturn(level){
+  const target=level==="B2"?"B2":"B1";
+  try{saveActiveCourseBeforeExit();}catch(error){
+    console.warn("Could not save course progress while leaving the lesson",error);
+    activeCourseFrame=null;
+  }
+  document.documentElement.classList.remove("challenge-fullscreen-open");
+  document.body.classList.remove("challenge-fullscreen-open");
+  upperLevelSelected=target;
+  upperLevelSelectedSection="kurs";
+  page="upper-level-section";
+}
+function returnToUpperLevelKurs(level){
+  prepareUpperLevelKursReturn(level);
+  render();
 }
 function renderUpperLevelSection(){
   const level=upperLevelInfo();
@@ -2719,18 +2770,22 @@ function addLessonInternalBackButton(doc,level,no){
   button.textContent=`← رجوع إلى الدرس ${Number(no)}`;
   button.setAttribute("aria-label","الرجوع إلى صفحة الدرس مع حفظ التقدم");
   button.addEventListener("click",()=>{
+    if(level==="B1" || level==="B2")return returnToUpperLevelKurs(level);
     saveActiveCourseBeforeExit();
     document.documentElement.classList.remove("challenge-fullscreen-open");
     document.body.classList.remove("challenge-fullscreen-open");
     page=["B1","B2"].includes(level)?"upper-level-section":(level==="A2"?"a2-lesson-html":(lessonSectionReturnPage||"lesson-hub"));
     render();
   });
-  if(header){
+  // B1 L1/L2 already include a native arrow. Reuse it as the exit control
+  // rather than inserting a duplicate back button.
+  const nativeB1Back=level==="B1" && doc.querySelector("#deutschLessonInternalExit[data-b1-back]");
+  if(!nativeB1Back && header){
     // Keep both navigation actions together at the right of the title.
     const nativeExit=doc.getElementById("deutschLessonInternalExit");
     if(nativeExit?.parentElement===header) header.insertBefore(button,nativeExit);
     else header.appendChild(button);
-  } else parent.insertBefore(button,parent.firstChild);
+  } else if(!nativeB1Back) parent.insertBefore(button,parent.firstChild);
   // Apps that don't have a standard header get their own in-page row.
   if(!header)button.classList.add("deutsch-lesson-back-no-header");
 
@@ -2745,11 +2800,13 @@ function addLessonInternalBackButton(doc,level,no){
     if(header) header.appendChild(exitButton);
     else parent.insertBefore(exitButton,button.nextSibling);
   }
+  if(nativeB1Back && document.getElementById("b1HostBack"))exitButton.hidden=true;
   exitButton.setAttribute("aria-label","الخروج من الدرس والرجوع إلى قائمة الدروس مع حفظ التقدم");
   exitButton.addEventListener("click",event=>{
     // Capturing also takes precedence over the standalone-page fallback.
     event.preventDefault();
     event.stopImmediatePropagation();
+    if(level==="B1" || level==="B2")return returnToUpperLevelKurs(level);
     saveActiveCourseBeforeExit();
     document.documentElement.classList.remove("challenge-fullscreen-open");
     document.body.classList.remove("challenge-fullscreen-open");
@@ -3279,6 +3336,7 @@ window.addEventListener("message",event=>{
   const active=activeCourseFrame;
   if(!active?.frame || event.source!==active.frame.contentWindow) return;
   if(!["lesson-section-html","a2-course-content","upper-level-course-lesson"].includes(page)) return;
+  if(active.level==="B1" || active.level==="B2")return returnToUpperLevelKurs(active.level);
   saveActiveCourseBeforeExit();
   document.documentElement.classList.remove("challenge-fullscreen-open");
   document.body.classList.remove("challenge-fullscreen-open");
@@ -9476,6 +9534,10 @@ function loadManagedPageIntoFrame(frame,path){
       // Cache-bust the HTML too, not just index/app.js. Otherwise a browser
       // can still execute an older stage-1-only course file.
       address.searchParams.set("deutsch-resume-v","8_20261118");
+      if(level==="B1" && (no===1 || no===2)){
+        address.searchParams.set("b1-back","v4");
+        if(document.getElementById("b1HostBack"))address.searchParams.set("b1-host-back","1");
+      }
       targetUrl=address.href;
     }catch(error){console.warn("Could not share course bootstrap",error);}
   }
@@ -10227,6 +10289,49 @@ function renderEmptyLessonGrammar(level){
     page=level==="A2"?"a2-level-home":"level-home";
     return render();
   }
+
+  // Dedicated grammar resources for A1 Lektion 8.
+  // The standalone pages keep their own exercises, progress controls and rule summaries.
+  const grammarResources = level==="A1" && no===8 ? [
+    {
+      href:"pages/Grammatik/personalpronomen-nominativ-akkusativ.html",
+      icon:"👥",
+      title:"Personalpronomen: Nominativ & Akkusativ",
+      description:"ضمائر الفاعل والمفعول به المباشر",
+      exercises:"8 interaktive Übungen"
+    },
+    {
+      href:"pages/Grammatik/mit-dativ.html",
+      icon:"🧭",
+      title:"Mit + Dativ",
+      description:"استعمال mit مع حالة Dativ",
+      exercises:"8 interaktive Übungen"
+    },
+    {
+      href:"pages/Grammatik/w-fragen-satzbau.html",
+      icon:"❓",
+      title:"W-Fragen und Satzbau",
+      description:"أدوات الاستفهام وترتيب الكلمات في الجملة",
+      exercises:"8 interaktive Übungen"
+    }
+  ] : [];
+
+  const grammarCards = grammarResources.length
+    ? `<div class="lesson-grammar-links">
+        ${grammarResources.map(item=>`
+          <a class="lesson-grammar-link-card" href="${item.href}">
+            <span class="lesson-grammar-link-icon" aria-hidden="true">${item.icon}</span>
+            <span class="lesson-grammar-link-copy">
+              <strong dir="ltr">${escapeHtml(item.title)}</strong>
+              <small dir="rtl">${escapeHtml(item.description)}</small>
+              <em>${escapeHtml(item.exercises)}</em>
+            </span>
+            <span class="lesson-grammar-link-arrow" aria-hidden="true">←</span>
+          </a>
+        `).join("")}
+      </div>`
+    : "";
+
   app.innerHTML=`<div class="student-app lesson-detail-app" dir="rtl">
     <main class="student-main lesson-detail-main">
       <section class="lesson-detail-page" aria-label="Grammatik">
@@ -10235,10 +10340,18 @@ function renderEmptyLessonGrammar(level){
           <div class="lesson-detail-level-label"><strong>${level}</strong><span>الدرس ${no}</span></div>
         </header>
         <h1 class="lesson-grammar-title" dir="ltr">Grammatik</h1>
-        <div class="lesson-grammar-empty-content"></div>
+        <div class="lesson-grammar-empty-content">${grammarCards}</div>
       </section>
     </main>
   </div>`;
+
+  // Mark the route before leaving the SPA. The standalone exercise's back
+  // button returns to this document, and pageshow/auth boot restore lesson 8.
+  app.querySelectorAll(".lesson-grammar-link-card").forEach(link=>{
+    link.addEventListener("click",()=>{
+      try{ sessionStorage.setItem(LESSON8_GRAMMAR_RETURN_KEY,"1"); }catch(error){}
+    });
+  });
 }
 
 function renderLessonHub(){
@@ -11294,6 +11407,15 @@ function render(){
   if(currentUser.role==="admin"){page="admin";return renderAdmin();}
   if(page==="login"||page==="admin") page="home";
   if(currentUser.role==="student"){
+    // After the learner deliberately leaves the B1 Kurs grid, remove the
+    // return marker so future reloads don't unexpectedly reopen that grid.
+    if(!(page==="upper-level-section" && upperLevelSelected==="B1" && upperLevelSelectedSection==="kurs")){
+      try{
+        if(new URLSearchParams(location.hash.slice(1)).get("return")==="b1-kurs"){
+          history.replaceState(history.state,"",location.pathname+location.search);
+        }
+      }catch(e){}
+    }
     const requiredLevel=studentPageLevelRequirement();
     if(requiredLevel && !getStudentLevelAccess(requiredLevel)){
       page="learn-hub";
@@ -11372,10 +11494,7 @@ function back(){
   else if(page==="upper-level-home") page="learn-hub";
   else if(page==="upper-level-section") page="upper-level-home";
   else if(page==="upper-level-course-lesson"){
-    saveActiveCourseBeforeExit();
-    document.documentElement.classList.remove("challenge-fullscreen-open");
-    document.body.classList.remove("challenge-fullscreen-open");
-    page="upper-level-section";
+    return returnToUpperLevelKurs(activeCourseFrame?.level||upperLevelInfo());
   }
   else if(page==="upper-level-training-skill") page="upper-level-section";
   else if(page==="upper-level-muendlich-subsection"){
@@ -12012,6 +12131,7 @@ document.addEventListener("click",function(event){
     if(!Number.isInteger(no)||no<1||no>UPPER_LEVEL_KURS_LESSON_COUNT)return;
     const level=upperLevelInfo();
     if(!getStudentLevelAccess(level) || !getStudentSectionAccess(level,"kurs") || !getStudentLessonAccess(no-1,level)){showToast("هاد الدرس مقفل حالياً من طرف الإدارة.");return;}
+    upperLevelSelectedSection="kurs";
     upperLevelSelectedLessonNo=no;
     const lesson=upperLevelCourseLesson(level,no);
     if(lesson.path){
@@ -12023,9 +12143,7 @@ document.addEventListener("click",function(event){
     return;
   }
   else if(action==="upper-level-course-back"){
-    page="upper-level-section";
-    render();
-    return;
+    return returnToUpperLevelKurs(activeCourseFrame?.level||upperLevelInfo());
   }
   else if(action==="upper-level-training-skill"){
     const skillId=el.dataset.skill||"";
@@ -13090,6 +13208,11 @@ window.addEventListener("storage",function(event){
 });
 window.addEventListener("resize",refreshUiTextBaselines);
 document.addEventListener("load",event=>{if(event.target?.tagName==="IFRAME")broadcastSettingsTranslationLanguage();},true);
+// Handles the browser back/BFCache path. If the document is reloaded instead,
+// the Firebase-auth boot below consumes the same one-shot session marker.
+window.addEventListener("pageshow",()=>{
+  if(consumeLesson8GrammarReturn()) render();
+});
 
 async function bootDeutschA1(){
   // All access now requires a real Firebase-authenticated student or administrator account.
@@ -13118,7 +13241,8 @@ async function bootDeutschA1(){
       localStorage.setItem("deutsch_a1_session_v1", JSON.stringify({id:uid, role:"student"}));
       await loadDeutschA1Data();
       startStudentActivityTracking();
-      if(!applyTabFromHash()) page="home"; render();
+      if(!consumeLesson8GrammarReturn() && !lesson8GrammarReturnApplied && !applyTabFromHash()) page="home";
+      render();
     } catch(error) {
       console.error(error); currentUser=null; page="login"; render();
       setLoginMessage("Daten konnten nicht geladen werden. Bitte Firebase Rules prüfen: "+error.message);
