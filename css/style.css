@@ -10336,3 +10336,63 @@ html.deutsch-night-mode .student-app .student-topbar strong{color:#fff!important
 .b1-host-back:hover{background:#eaf2ff}
 .b1-host-back:focus-visible{outline:3px solid #f1b34c;outline-offset:2px}
 .challenge-fullscreen-shell.lesson-section-fullscreen-shell.b1-course-host>iframe{inset:var(--b1-host-height) 0 0!important;height:calc(100% - var(--b1-host-height))!important;z-index:1}
+
+/* B1 Kurs 1–6: one persistent, responsive navigation bar above the course. */
+.b1-course-host-bar>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:600px){
+  .challenge-fullscreen-shell.lesson-section-fullscreen-shell.b1-course-host{--b1-host-height:52px}
+  .b1-course-host-bar{padding:4px 10px;gap:10px}
+}
+
+/* B1: lesson hub with separate Kurs / Test cards and independent availability. */
+.b1-lesson-choice:disabled,.b1-test-list-card:disabled{opacity:.62;cursor:not-allowed;transform:none;box-shadow:none}
+.b1-lesson-choice:disabled:hover,.b1-test-list-card:disabled:hover{transform:none;box-shadow:none}
+.b1-test-list-card{width:100%;text-align:right;color:inherit}
+.b1-test-list-card small{text-align:right}
+.b1-lesson-hub .lesson-detail-progress-card{width:100%;margin:0}
+
+
+/* B1 lesson detail: reuse the A1 lesson layout, with only a small
+   scoped adjustment for a full-screen detail route without global navigation. */
+.student-app.lesson-detail-app.b1-lesson-detail-app{
+  width:100%!important;
+  padding:0!important;
+}
+.student-app.lesson-detail-app.b1-lesson-detail-app .lesson-detail-main{
+  padding:0 9px calc(10px + env(safe-area-inset-bottom))!important;
+  background:transparent!important;
+  border-radius:0!important;
+  border:0!important;
+  box-shadow:none!important;
+}
+.b1-lesson-hub.lesson-detail-page{
+  width:100%;
+  min-height:100%;
+  max-width:none;
+  margin:0;
+}
+.b1-lesson-hub .lesson-detail-hero-copy h2,
+.b1-lesson-hub .lesson-detail-hero-copy p,
+.b1-lesson-hub .lesson-detail-hero-copy small{overflow-wrap:anywhere}
+.b1-lesson-hub .lesson-detail-hero-copy small{max-width:none}
+.b1-lesson-hub .lesson-detail-footer{position:static}
+@media(max-width:600px){
+  .student-app.lesson-detail-app.b1-lesson-detail-app .lesson-detail-main{
+    padding:8px 8px calc(10px + env(safe-area-inset-bottom))!important;
+  }
+}
+
+/* B1 competition reading and listening. Same controls in solo and group challenges. */
+.competition-reading-paper{
+  margin:12px 0;padding:15px 16px;border:1px solid #dce5f6;border-radius:14px;
+  background:#f5f8ff;color:#203356;font-size:14px;line-height:1.75;
+  white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;
+}
+.competition-listen-btn{
+  display:inline-flex;align-items:center;justify-content:center;justify-self:start;
+  min-height:42px;margin:6px 0;padding:9px 14px;border:1px solid #cbdaf8;
+  border-radius:12px;background:#edf4ff;color:#2857bd;font:inherit;font-weight:800;
+}
+.competition-listen-btn:hover{background:#dceaff}
+.competition-listen-btn:focus-visible{outline:3px solid #7998f0;outline-offset:2px}
+html.deutsch-night-mode .competition-reading-paper{background:#222b48;color:#f1f5ff;border-color:#465577}

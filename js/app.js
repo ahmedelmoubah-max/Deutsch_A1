@@ -306,8 +306,13 @@ const podcastLibrary = [
 ];
 
 const managedHtmlPageDefinitions = [
+  ...Array.from({length:4},(_,i)=>({path:`pages/Test/B1/lektion-${i+1}-test.html`,title:`B1 – Lektion ${i+1}: Test`,group:"Teste B1"})),
   {path:"pages/Kurs/B1/lektion-1-kurs.html",title:"B1 – Lektion 1: Menschen & Arbeitswelt",group:"Kurs B1"},
   {path:"pages/Kurs/B1/lektion-2-kurs.html",title:"B1 – Lektion 2: Wohnen & Kundenservice",group:"Kurs B1"},
+  {path:"pages/Kurs/B1/lektion-3-kurs.html",title:"B1 – Lektion 3: Computer heute und morgen · Einladungen und Geschäftsessen",group:"Kurs B1"},
+  {path:"pages/Kurs/B1/lektion-4-kurs.html",title:"B1 – Lektion 4: Haustiere, Beratung und Beruf",group:"Kurs B1"},
+  {path:"pages/Kurs/B1/lektion-5-kurs.html",title:"B1 – Lektion 5: Gesundheit am Arbeitsplatz & Dumm gelaufen!",group:"Kurs B1"},
+  {path:"pages/Kurs/B1/lektion-6-kurs.html",title:"B1 – Lektion 6: Glücksmomente & Betriebsfeiern",group:"Kurs B1"},
   {path:"pages/B2/training/oesd-b2-bildbeschreibung.html",title:"ÖSD B2 – Bildbeschreibung",group:"B2 · Training Prüfung · Prüfungsmodelle"},
   {path:"pages/B2/training/oesd-b2-familie-zusammenleben.html",title:"ÖSD B2 – Familie und Zusammenleben",group:"B2 · Training Prüfung · Prüfungsmodelle"},
   {path:"pages/B2/training/oesd-b2-studium-lernen.html",title:"ÖSD B2 – Studium und Lernen",group:"B2 · Training Prüfung · Prüfungsmodelle"},
@@ -406,6 +411,10 @@ const firebaseConfig = {
 
 let firebaseApp = null, firebaseAuth = null, firebaseDb = null;
 let firebaseReady = false;
+// Single Firebase session loading pipeline shared by the form and auth observer.
+let firebaseSessionJob=null;
+let firebaseSessionGeneration=0;
+let firebaseLoginBusy=false;
 let cloudUsers = [];
 let cloudResults = {};
 let cloudGroups = {};
@@ -606,8 +615,10 @@ async function loadDeutschA1Data(){
   }
   if(currentUser?.role==="student") await loadStudentCourseProgressCloud();
   // HTML pages are static files under /pages and are never read from or written to Firebase.
-  localStorage.setItem(AUTH_USERS_KEY, JSON.stringify(cloudUsers));
-  localStorage.setItem(AUTH_RESULTS_KEY, JSON.stringify(cloudResults));
+  try{
+    localStorage.setItem(AUTH_USERS_KEY, JSON.stringify(cloudUsers));
+    localStorage.setItem(AUTH_RESULTS_KEY, JSON.stringify(cloudResults));
+  }catch(cacheError){console.warn("Optional browser cache unavailable:",cacheError);}
   // Merge any exercise progress saved by an embedded page before the student signs out.
   if (currentUser && currentUser.role === "student") syncEmbeddedProgressFromLocalStorage();
   if (currentUser && currentUser.role === "admin") startAdminResultsRealtimeSync();
@@ -969,8 +980,8 @@ function getStudentCompetitionLevelAccess(level){
   return groupCompetitionLevelAccessForLevel(currentStudentGroup,level) && getStudentLevelAccess(level);
 }
 function competitionLevelHasQuestionBank(level){
-  // A1 and A2 have separate source-derived question banks; B1/B2 are still pending.
-  return ["A1","A2"].includes(normalizeGroupCourseLevel(level));
+  // A1, A2 and B1 have separate source-derived question banks.
+  return ["A1","A2","B1"].includes(normalizeGroupCourseLevel(level));
 }
 function getStudentLevelAccess(level){
   if(!currentUser || currentUser.role!=="student")return true;
@@ -991,12 +1002,13 @@ function getStudentSectionAccess(level,section){
 }
 function studentPageLevelRequirement(){
   if(["a2-level-home","a2-lesson-html","a2-course-content","a2-test-html","a2-grammar-empty"].includes(page))return "A2";
-  if(["upper-level-home","upper-level-section","upper-level-course-lesson","upper-level-training-skill","upper-level-muendlich-subsection","upper-level-muendlich-model"].includes(page))return upperLevelInfo();
+  if(["upper-level-home","upper-level-section","upper-level-lesson-hub","upper-level-test-lesson","upper-level-course-lesson","upper-level-training-skill","upper-level-muendlich-subsection","upper-level-muendlich-model"].includes(page))return upperLevelInfo();
   if(["level-home","lessons","lesson-hub","lesson-grammar-empty","lesson-podcasts","podcasts","podcast-player","tests","test-categories","standalone-lesson-test","lesson-section-html","lesson","interactive-lesson-poster","dialogue","intro-dialogue","numbers","essen","freizeit","stadt","family-tree","category","learning","test","test-result"].includes(page))return "A1";
   return "";
 }
 function studentPageSectionRequirement(){
-  if(page==="upper-level-section")return upperLevelSelectedSection;
+  if(page==="upper-level-section" || page==="upper-level-lesson-hub")return upperLevelSelectedSection;
+  if(page==="upper-level-test-lesson")return "teste";
   if(page==="upper-level-course-lesson")return "kurs";
   if(["upper-level-training-skill","upper-level-muendlich-subsection","upper-level-muendlich-model"].includes(page))return "training";
   return "";
@@ -1021,12 +1033,12 @@ function readGroupLessonChecks(level){
   const selected=new Set(Array.from(container?.querySelectorAll('input[type="checkbox"][name="groupLessons"]:checked')||[],item=>String(item.value)));
   return Object.fromEntries(Array.from({length:10},(_,index)=>[String(index+1),selected.has(String(index+1))]));
 }
-function getStudentLessonAccess(lessonIndex,level="A1"){
+function getStudentLessonAccess(lessonIndex,level="A1",section="kurs"){
   if(!currentUser || currentUser.role!=="student")return true;
   const key=String(Number(lessonIndex)+1);
   const requestedLevel=normalizeGroupCourseLevel(level);
   if(!getStudentLevelAccess(requestedLevel))return false;
-  if(["B1","B2"].includes(requestedLevel) && !getStudentSectionAccess(requestedLevel,"kurs"))return false;
+  if(["B1","B2"].includes(requestedLevel) && !getStudentSectionAccess(requestedLevel,section))return false;
   const ownByLevel=currentStudentProfile?.lessonAccessByLevel?.[requestedLevel];
   if(ownByLevel && Object.prototype.hasOwnProperty.call(ownByLevel,key))return ownByLevel[key]!==false;
   if(requestedLevel==="A1"){
@@ -1324,11 +1336,15 @@ let competitionExerciseTileDrafts = {};
 // Catalog metadata only: no answer keys or full questions are sent to students.
 const competitionTestCatalog = [{"name":"Hallo & Herkunft","types":[{"name":"Verben","count":5},{"name":"Nomen","count":3},{"name":"Adjektive","count":3},{"name":"Präpositionen","count":3},{"name":"Grammatik","count":3}]},{"name":"Familie","types":[{"name":"Verben","count":7},{"name":"Nomen","count":18},{"name":"Adjektive","count":9},{"name":"Präpositionen","count":5},{"name":"Grammatik","count":5}]},{"name":"Wohnen","types":[{"name":"Verben","count":3},{"name":"Nomen","count":3},{"name":"Adjektive","count":3},{"name":"Präpositionen","count":3},{"name":"Grammatik","count":3}]},{"name":"Essen und Trinken","types":[{"name":"Verben","count":3},{"name":"Nomen","count":3},{"name":"Adjektive","count":3},{"name":"Präpositionen","count":3},{"name":"Grammatik","count":3}]},{"name":"Mein Alltag","types":[{"name":"Verben","count":3},{"name":"Nomen","count":3},{"name":"Adjektive","count":3},{"name":"Präpositionen","count":3},{"name":"Grammatik","count":3}]},{"name":"Meine Stadt, meine Wohnung","types":[{"name":"Zusatztest · Wörter verbinden","count":10},{"name":"Zusatztest · Artikel-Detektiv","count":12},{"name":"Zusatztest · Übersetzungsquiz","count":8},{"name":"Zusatztest · Lückensätze","count":8},{"name":"Zusatztest · Satzbau-Werkstatt","count":5},{"name":"Zusatztest · Wo bist du? – Präpositionen","count":6},{"name":"Zusatztest · Verben im Alltag","count":8},{"name":"Zusatztest · Adjektive-Duell","count":4},{"name":"Zusatztest · Lesen und verstehen","count":5},{"name":"Zusatztest · Fehler-Polizei","count":5},{"name":"Zusatztest · Wörter sortieren","count":12},{"name":"Zusatztest · Übersetzungswerkstatt","count":5},{"name":"Zusatztest · Abschlusstest","count":12}]},{"name":"Wie, wo und wann?","types":[{"name":"Zusatztest · Wörter verbinden","count":10},{"name":"Zusatztest · Wetter-Detektiv","count":8},{"name":"Zusatztest · Jahreszeiten und Monate","count":8},{"name":"Zusatztest · Wochentage ergänzen","count":5},{"name":"Zusatztest · Lückensätze","count":8},{"name":"Zusatztest · Satzbau-Werkstatt","count":5},{"name":"Zusatztest · am oder im?","count":8},{"name":"Zusatztest · Verben im Präsens","count":8},{"name":"Zusatztest · Wie, wo oder wann?","count":8},{"name":"Zusatztest · Hördetektiv (Satzverständnis)","count":5},{"name":"Zusatztest · Lesen und verstehen","count":5},{"name":"Zusatztest · Fehler-Polizei","count":5},{"name":"Zusatztest · Wörter sortieren","count":12},{"name":"Zusatztest · Übersetzungswerkstatt","count":5},{"name":"Zusatztest · Abschlusstest","count":12}]},{"name":"Unterwegs","types":[{"name":"Zusatztest · Wörter verbinden","count":10},{"name":"Zusatztest · Artikel-Detektiv","count":12},{"name":"Zusatztest · Übersetzungsquiz","count":8},{"name":"Zusatztest · Lückensätze","count":8},{"name":"Zusatztest · Buchstabensalat","count":8},{"name":"Zusatztest · Satzbau-Werkstatt","count":5},{"name":"Zusatztest · Mit dem Bus oder mit der Bahn?","count":6},{"name":"Zusatztest · Verben unterwegs","count":8},{"name":"Zusatztest · Adjektive-Match","count":8},{"name":"Zusatztest · Lesen und verstehen","count":5},{"name":"Zusatztest · Fehler-Polizei","count":5},{"name":"Zusatztest · Wörter sortieren","count":12},{"name":"Zusatztest · Übersetzungswerkstatt","count":5},{"name":"Zusatztest · Abschlusstest","count":12}]},{"name":"Unter Freunden – Der Flohmarkt","types":[{"name":"Zusatztest · Wörter verbinden","count":10},{"name":"Zusatztest · Artikel-Detektiv","count":12},{"name":"Zusatztest · Übersetzungsquiz","count":10},{"name":"Zusatztest · Lückensätze","count":8},{"name":"Zusatztest · Buchstabensalat","count":8},{"name":"Zusatztest · Satzbau-Werkstatt","count":5},{"name":"Zusatztest · Adjektive im Flohmarkt","count":8},{"name":"Zusatztest · Verben richtig konjugieren","count":8},{"name":"Zusatztest · Adjektive verbinden","count":8},{"name":"Zusatztest · Lesen und verstehen","count":6},{"name":"Zusatztest · Dialog ergänzen","count":4},{"name":"Zusatztest · Fehler-Polizei","count":8},{"name":"Zusatztest · Wörter sortieren","count":16},{"name":"Zusatztest · Übersetzungswerkstatt","count":8},{"name":"Zusatztest · Abschlusstest","count":15}]},{"name":"Urlaub, Jahreszeiten und Erlebnisse","types":[{"name":"Verben","count":8},{"name":"Nomen","count":16},{"name":"Adjektive","count":7},{"name":"Präpositionen","count":4},{"name":"Grammatik","count":7}]}];
 const a2CompetitionTestCatalog = [{"name":"Erfahrungen und Pläne","types":[]},{"name":"Gut aussehen","types":[{"name":"Übung 1 · Kleidungsstücke verbinden","count":12},{"name":"Übung 2 · Artikel-Detektiv","count":10},{"name":"Übung 3 · Farben-Quiz","count":10},{"name":"Übung 4 · Welche Kleidung passt?","count":4},{"name":"Übung 5 · Akkusativ – Was trage ich?","count":8},{"name":"Übung 6 · Das Verb tragen","count":7},{"name":"Übung 7 · Hat oder haben?","count":4},{"name":"Übung 8 · Wo? – Präpositionen","count":4},{"name":"Übung 10 · Vergleichssätze","count":6},{"name":"Übung 12 · Lesen und verstehen","count":5},{"name":"Übung 13 · Dialog in einer Boutique","count":5},{"name":"Übung 14 · Wortschatz sortieren","count":12},{"name":"Übung 15 · Als oder wie?","count":8},{"name":"Übung 17 · Abschlusstest","count":12}]},{"name":"Familie und Freunde","types":[{"name":"Übung 1 · Familienwörter verbinden","count":10},{"name":"Übung 2 · Artikel-Detektiv","count":12},{"name":"Übung 3 · Familien-Quiz","count":8},{"name":"Übung 4 · Familienbeziehungen","count":8},{"name":"Übung 7 · Welche Familie ist das?","count":6},{"name":"Übung 8 · Paare: männlich und weiblich","count":8},{"name":"Übung 9 · Adjektive-Duell","count":4},{"name":"Übung 10 · Hördetektiv","count":5},{"name":"Übung 11 · Lesen und verstehen","count":6},{"name":"Übung 14 · Wörter sortieren","count":12},{"name":"Übung 17 · Abschlusstest","count":12}]},{"name":"Die Ferienwohnung","types":[{"name":"Übung 1 · Wörter verbinden","count":10},{"name":"Übung 2 · Artikel-Detektiv","count":12},{"name":"Übung 3 · Übersetzungsquiz","count":8},{"name":"Übung 4 · Lückensätze","count":8},{"name":"Übung 7 · Wo bist du? – Präpositionen","count":8},{"name":"Übung 8 · Verben: stehen, stellen, liegen, legen, hängen","count":8},{"name":"Übung 9 · Verben und ihr Gegenteil","count":6},{"name":"Übung 10 · Hördetektiv","count":5},{"name":"Übung 11 · Lesen und verstehen","count":6},{"name":"Übung 14 · Wörter sortieren","count":12},{"name":"Übung 17 · Abschlusstest","count":12}]},{"name":"Guten Appetit","types":[{"name":"Übung 1 · Lebensmittel verbinden","count":10},{"name":"Übung 2 · Artikel-Detektiv","count":12},{"name":"Übung 4 · Lebensmittel-Verben","count":8},{"name":"Übung 7 · Akkusativ: Mengenangaben","count":6},{"name":"Übung 8 · Was passt nicht?","count":5},{"name":"Übung 9 · Müll richtig sortieren","count":4},{"name":"Übung 10 · Was ist falsch?","count":4},{"name":"Übung 11 · Lesen und verstehen","count":5},{"name":"Übung 12 · Dialog im Restaurant","count":5},{"name":"Übung 14 · Gast oder Kellner?","count":5},{"name":"Übung 15 · Konjunktiv II: Formen","count":12},{"name":"Übung 16 · Sätze ergänzen","count":8},{"name":"Übung 17 · Abschlusstest","count":12}]},{"name":"Gefühle und Streetart","types":[{"name":"Übung 1 · Gefühle erkennen","count":5},{"name":"Übung 2 · Gefühle und Situationen","count":5},{"name":"Übung 3 · Synonyme","count":5},{"name":"Übung 4 · Lückensätze: Gefühle","count":5},{"name":"Übung 5 · Streetart-Wortschatz","count":11},{"name":"Übung 6 · Lesen: Streetart in Berlin","count":10},{"name":"Übung 7 · Meinungen ausdrücken","count":5},{"name":"Übung 8 · dies- und Possessivpronomen","count":15},{"name":"Übung 9 · Reflexivpronomen","count":9},{"name":"Übung 10 · Reflexive Verben im Satz","count":14},{"name":"Übung 13 · Lesen: Open-Air-Kino","count":5},{"name":"Übung 14 · Zeitangaben und Dativ","count":13},{"name":"Übung 15 · Reflexivpronomen im Kontext","count":13},{"name":"Übung 17 · Abschlusstest","count":12}]},{"name":"Schule und Beruf","types":[{"name":"Übung 1 · Wortverbindungen","count":10},{"name":"Übung 2 · Was passt?","count":12},{"name":"Übung 3 · Übersetzungsquiz","count":8},{"name":"Übung 4 · Lückensätze","count":8},{"name":"Übung 7 · Mit oder ohne?","count":6},{"name":"Übung 8 · Modalverben im Präteritum","count":8},{"name":"Übung 9 · Ausdrücke zuordnen","count":4},{"name":"Übung 10 · Hördetektiv","count":5},{"name":"Übung 11 · Die Welt ist mein Büro","count":5},{"name":"Übung 14 · Grammatik sortieren","count":12},{"name":"Übung 17 · Abschlusstest","count":12}]},{"name":"Glück und Gesundheit","types":[{"name":"Übung 1 · Körper-Quiz","count":5},{"name":"Übung 2 · Körperteile verbinden","count":8},{"name":"Übung 3 · Richtig oder falsch?","count":5},{"name":"Übung 4 · Unser Herz","count":5},{"name":"Übung 5 · Was fehlt Ihnen?","count":6},{"name":"Übung 6 · Dr. Brinkmann und seine Patienten","count":5},{"name":"Übung 7 · Verben in der richtigen Form","count":5},{"name":"Übung 8 · Beim Arzt sprechen","count":5},{"name":"Übung 9 · Gefühle zuordnen","count":6},{"name":"Übung 10 · Positiv oder negativ?","count":8},{"name":"Übung 11 · Wer ist am glücklichsten?","count":5},{"name":"Übung 12 · in, seit oder bis?","count":7},{"name":"Übung 13 · von … bis","count":4},{"name":"Übung 14 · Vergleiche: als oder wie?","count":5},{"name":"Übung 16 · Adjektivendungen","count":8},{"name":"Übung 17 · Abschlusstest","count":12}]},{"name":"Flohmarkt und Wochenende","types":[{"name":"Abschlusstest","count":8}]},{"name":"Reisen und Urlaubserlebnisse","types":[{"name":"Abschlusstest","count":8}]}];
+// B1 catalog only: question content and answers are on the competition Edge Function.
+const b1CompetitionTestCatalog = [{"name":"Menschen & Arbeitswelt","types":[{"name":"Übung 1 · Wörter verbinden","count":10},{"name":"Übung 2 · Artikel-Detektiv","count":12},{"name":"Übung 3 · Übersetzungsquiz","count":10},{"name":"Übung 4 · Lückensätze","count":8},{"name":"Übung 5 · Buchstabensalat","count":8},{"name":"Übung 6 · Satzbau-Werkstatt","count":5},{"name":"Übung 7 · Adjektive","count":8},{"name":"Übung 8 · Verben richtig konjugieren","count":8},{"name":"Übung 9 · Adjektive verbinden","count":8},{"name":"Übung 10 · Hördetektiv","count":8},{"name":"Übung 11 · Lesen und verstehen","count":6},{"name":"Übung 12 · Dialog ergänzen","count":4},{"name":"Übung 13 · Fehler-Polizei","count":8},{"name":"Übung 14 · Wörter sortieren","count":16},{"name":"Übung 15 · Übersetzungswerkstatt","count":8},{"name":"Übung 17 · Abschlusstest","count":15}]},{"name":"Wohnen & Kundenservice","types":[{"name":"Übung 1 · Wörter verbinden","count":10},{"name":"Übung 2 · Artikel-Detektiv","count":12},{"name":"Übung 3 · Übersetzungsquiz","count":10},{"name":"Übung 4 · Lückensätze","count":8},{"name":"Übung 5 · Buchstabensalat","count":8},{"name":"Übung 6 · Satzbau-Werkstatt","count":5},{"name":"Übung 7 · Adjektive","count":6},{"name":"Übung 8 · Verben richtig konjugieren","count":10},{"name":"Übung 9 · Ausdrücke verbinden","count":8},{"name":"Übung 10 · Hördetektiv","count":10},{"name":"Übung 11 · Lesen und verstehen","count":6},{"name":"Übung 12 · Dialog ergänzen","count":6},{"name":"Übung 13 · Fehler-Polizei","count":7},{"name":"Übung 14 · Wörter sortieren","count":16},{"name":"Übung 15 · Übersetzungswerkstatt","count":10},{"name":"Übung 17 · Abschlusstest","count":15}]},{"name":"Computer heute und morgen · Einladungen und Geschäftsessen","types":[{"name":"Übung 1 · Wörter verbinden","count":10},{"name":"Übung 2 · Artikel-Detektiv","count":14},{"name":"Übung 3 · Übersetzungsquiz","count":10},{"name":"Übung 4 · Lückensätze","count":8},{"name":"Übung 5 · Buchstabensalat","count":10},{"name":"Übung 6 · Satzbau-Werkstatt","count":5},{"name":"Übung 7 · Futur I & dass","count":8},{"name":"Übung 8 · Verben richtig konjugieren","count":8},{"name":"Übung 9 · Ausdrücke verbinden","count":8},{"name":"Übung 10 · Hördetektiv","count":8},{"name":"Übung 11 · Lesen und verstehen","count":6},{"name":"Übung 12 · Dialog ergänzen","count":6},{"name":"Übung 13 · Fehler-Polizei","count":8},{"name":"Übung 14 · Wörter sortieren","count":12},{"name":"Übung 15 · Übersetzungswerkstatt","count":8},{"name":"Übung 17 · Abschlusstest","count":15}]},{"name":"Haustiere, Beratung und Beruf","types":[{"name":"Übung 1 · Wörter verbinden","count":10},{"name":"Übung 2 · Artikel-Detektiv","count":12},{"name":"Übung 3 · Übersetzungsquiz","count":10},{"name":"Übung 4 · Lückensätze","count":8},{"name":"Übung 5 · Buchstabensalat","count":8},{"name":"Übung 6 · Satzbau-Werkstatt","count":5},{"name":"Übung 7 · Adjektive im Alltag","count":8},{"name":"Übung 8 · Verben richtig konjugieren","count":8},{"name":"Übung 9 · Adjektive verbinden","count":8},{"name":"Übung 10 · Hördetektiv","count":8},{"name":"Übung 11 · Lesen und verstehen","count":6},{"name":"Übung 12 · Dialog ergänzen","count":4},{"name":"Übung 13 · Fehler-Polizei","count":8},{"name":"Übung 14 · Wörter sortieren","count":16},{"name":"Übung 15 · Übersetzungswerkstatt","count":8},{"name":"Übung 17 · Abschlusstest","count":15}]}];
 function competitionCatalogForLevel(level=competitionSelectedLevel){
-  return normalizeGroupCourseLevel(level)==="A2"?a2CompetitionTestCatalog:competitionTestCatalog;
+  const requested=normalizeGroupCourseLevel(level);
+  return requested==="A2"?a2CompetitionTestCatalog:requested==="B1"?b1CompetitionTestCatalog:requested==="A1"?competitionTestCatalog:[];
 }
 function competitionLessonsForLevel(level=competitionSelectedLevel){
-  return normalizeGroupCourseLevel(level)==="A2"?a2CourseLessons:lessons;
+  const requested=normalizeGroupCourseLevel(level);
+  return requested==="A2"?a2CourseLessons:requested==="B1"?upperLevelCourseLessons("B1"):requested==="A1"?lessons:[];
 }
 function competitionLessonHasBank(index,level=competitionSelectedLevel){
   return Boolean(competitionCatalogForLevel(level)[Number(index)]?.types?.length);
@@ -1626,7 +1642,7 @@ function header(){
   const pageTitles = {
     home:"اليوم", "learn-hub":"تعلّم", levels:"تعلّم", "level-home":"تعلّم",
     "a2-level-home":"تعلّم", "a2-lesson-html":"تعلّم", "a2-course-content":"تعلّم",
-    "upper-level-home":"تعلّم", "upper-level-section":"تعلّم", "upper-level-course-lesson":"تعلّم",
+    "upper-level-home":"تعلّم", "upper-level-section":"تعلّم", "upper-level-course-lesson":"تعلّم", "upper-level-lesson-hub":"تعلّم", "upper-level-test-lesson":"تعلّم",
     lessons:"تعلّم", "lesson-hub":"تعلّم", "lesson-podcasts":"تعلّم",
     podcasts:"تعلّم", "podcast-player":"تعلّم", tests:"تعلّم",
     "test-categories":"تعلّم", "standalone-lesson-test":"تعلّم",
@@ -1638,7 +1654,7 @@ function header(){
     community:"المجتمع", competition:"المنافسة", "student-results":"تقدّمي", settings:settingsStrings().settings
   };
   const title = pageTitles[page] || "Deutsch";
-  const level = ["upper-level-home","upper-level-section","upper-level-course-lesson"].includes(page) ? upperLevelInfo()
+  const level = ["upper-level-home","upper-level-section","upper-level-lesson-hub","upper-level-test-lesson","upper-level-course-lesson"].includes(page) ? upperLevelInfo()
     : (["a2-level-home","a2-lesson-html","a2-course-content","a2-test-html"].includes(page) ? "A2" : (selectedLevel || "A1.1"));
   if(page==="student-results"){
     return `<header class="student-topbar student-topbar-progress student-results-header">
@@ -1665,7 +1681,7 @@ function studentNavActive(){
   if(page === "sessions") return "sessions";
   if(page === "community") return "community";
   if(page === "competition") return "competition";
-  if(["learn-hub","levels","level-home","a2-level-home","upper-level-home","upper-level-section","upper-level-training-skill","upper-level-muendlich-subsection","upper-level-muendlich-model","a2-lesson-html","a2-course-content","a2-test-html","lessons","lesson-hub","lesson-podcasts","podcasts","podcast-player","tests","test-categories","standalone-lesson-test","lesson","interactive-lesson-poster","dialogue","intro-dialogue","numbers","essen","freizeit","stadt","family-tree","category","learning","test","test-result","custom-content"].includes(page)) return "learn";
+  if(["learn-hub","levels","level-home","a2-level-home","upper-level-home","upper-level-section","upper-level-lesson-hub","upper-level-test-lesson","upper-level-training-skill","upper-level-muendlich-subsection","upper-level-muendlich-model","a2-lesson-html","a2-course-content","a2-test-html","lessons","lesson-hub","lesson-podcasts","podcasts","podcast-player","tests","test-categories","standalone-lesson-test","lesson","interactive-lesson-poster","dialogue","intro-dialogue","numbers","essen","freizeit","stadt","family-tree","category","learning","test","test-result","custom-content"].includes(page)) return "learn";
   return "home";
 }
 
@@ -1700,7 +1716,7 @@ function studentLayout(content, active){
 
 function pageShell(eyebrow,title,subtitle,content){
   const pagesWithHeaderBack = new Set([
-    "learn-hub","levels","level-home","a2-level-home","upper-level-home","upper-level-section","upper-level-training-skill","upper-level-muendlich-subsection","upper-level-muendlich-model","upper-level-course-lesson","lessons","lesson-hub","lesson-podcasts",
+    "learn-hub","levels","level-home","a2-level-home","upper-level-home","upper-level-section","upper-level-lesson-hub","upper-level-test-lesson","upper-level-training-skill","upper-level-muendlich-subsection","upper-level-muendlich-model","upper-level-course-lesson","lessons","lesson-hub","lesson-podcasts",
     "tests","test-categories","lesson","category","learning","test","test-result",
     "sessions","community","settings"
   ]);
@@ -1890,7 +1906,7 @@ function openAssignedDailyTaskDefault(task){
     }else if(level==="A2"){
       currentA2LessonNo=lessonNo;page="a2-lesson-html";
     }else{
-      upperLevelSelected=level;upperLevelSelectedSection="kurs";upperLevelSelectedLessonNo=lessonNo;page="upper-level-course-lesson";
+      upperLevelSelected=level;upperLevelSelectedSection="kurs";upperLevelSelectedLessonNo=lessonNo;page=level==="B1"?"upper-level-lesson-hub":"upper-level-course-lesson";
     }
   }else if(stage==="vocabulary"){
     if(level==="B1"||level==="B2"){
@@ -1901,7 +1917,7 @@ function openAssignedDailyTaskDefault(task){
     studentResultsReturnPage="home";studentResultsActiveTool="resultsVocabulary";studentResultsActiveSkill="vocab";studentResultsSkillDetailOpen=false;page="student-results";
   }else if(stage==="grammar" || stage==="teste"){
     if(level==="B1"||level==="B2"){
-      upperLevelSelected=level;upperLevelSelectedSection="teste";page="upper-level-section";
+      upperLevelSelected=level;upperLevelSelectedSection="teste";upperLevelSelectedLessonNo=lessonNo;page=level==="B1"&&stage==="teste"&&upperLevelTestLesson(lessonNo)?"upper-level-lesson-hub":"upper-level-section";
     }else if(level==="A2"){
       currentA2LessonNo=lessonNo;
       if(stage==="teste" && a2CourseLessons.find(item=>item.number===lessonNo)?.test){currentA2TestNo=lessonNo;a2TestReturnPage="a2-lesson-html";page="a2-test-html";}
@@ -2134,8 +2150,12 @@ const UPPER_LEVEL_SECTIONS=[
 const UPPER_LEVEL_RESOURCE_LISTS={
   B1:{kurs:[
     {number:1,title:"Menschen & Arbeitswelt",arabic:"الأشخاص وعالم العمل",description:"Menschen & Arbeitswelt · Wortschatz, Audio und Übungen",icon:"👥",path:"pages/Kurs/B1/lektion-1-kurs.html"},
-    {number:2,title:"Wohnen & Kundenservice",arabic:"السكن وخدمة الزبناء",description:"Wohnen & Kundenservice · Wortschatz, Audio und Übungen",icon:"🏡",path:"pages/Kurs/B1/lektion-2-kurs.html"}
-  ],teste:[],training:[],pruefungen:[]},
+    {number:2,title:"Wohnen & Kundenservice",arabic:"السكن وخدمة الزبناء",description:"Wohnen & Kundenservice · Wortschatz, Audio und Übungen",icon:"🏡",path:"pages/Kurs/B1/lektion-2-kurs.html"},
+    {number:3,title:"Computer heute und morgen · Einladungen und Geschäftsessen",arabic:"الحاسوب اليوم وغداً، الدعوات ووجبات العمل",description:"Computer heute und morgen · Einladungen und Geschäftsessen · Wortschatz, Audio und Übungen",icon:"💻",path:"pages/Kurs/B1/lektion-3-kurs.html"},
+    {number:4,title:"Haustiere, Beratung und Beruf",arabic:"الحيوانات الأليفة والاستشارة والمهنة",description:"Haustiere, Beratung und Beruf · Wortschatz, Audio und Übungen",icon:"🐾",path:"pages/Kurs/B1/lektion-4-kurs.html"},
+    {number:5,title:"Gesundheit am Arbeitsplatz & Dumm gelaufen!",arabic:"الصحة في مكان العمل والمواقف الصعبة",description:"Gesundheit am Arbeitsplatz & Dumm gelaufen! · Wortschatz, Audio und Übungen",icon:"🩺",path:"pages/Kurs/B1/lektion-5-kurs.html"},
+    {number:6,title:"Glücksmomente & Betriebsfeiern",arabic:"لحظات السعادة والاحتفالات في العمل",description:"Glücksmomente & Betriebsfeiern · Wortschatz, Audio und Übungen",icon:"🎉",path:"pages/Kurs/B1/lektion-6-kurs.html"}
+  ],teste:Array.from({length:4},(_,i)=>({number:i+1,path:`pages/Test/B1/lektion-${i+1}-test.html`})),training:[],pruefungen:[]},
   B2:{kurs:[],teste:[],training:[
     {skill:"muendlich",subsection:"models",title:"Bildbeschreibung",description:"ÖSD B2 · وصف الصورة",path:"pages/B2/training/oesd-b2-bildbeschreibung.html"},
     {skill:"muendlich",subsection:"models",title:"Familie und Zusammenleben",description:"ÖSD B2 · الأسرة والعيش المشترك",path:"pages/B2/training/oesd-b2-familie-zusammenleben.html"},
@@ -2288,17 +2308,110 @@ function renderUpperLevelKursLessonGrid(level){
     <div class="level-next-cta-wrap">${nextCta}</div>
   </div>`;
 }
+function upperLevelTestLesson(no){
+  return UPPER_LEVEL_RESOURCE_LISTS.B1.teste.find(item=>item.number===Number(no))||null;
+}
+function renderB1TestList(){
+  const cards=UPPER_LEVEL_RESOURCE_LISTS.B1.teste.map(item=>{
+    const lesson=upperLevelCourseLesson("B1",item.number);
+    const allowed=getStudentLessonAccess(item.number-1,"B1","teste");
+    return `<button type="button" class="upper-level-resource upper-level-model-button b1-test-list-card" data-action="b1-test-open-lesson" data-lesson-no="${item.number}" ${allowed?"":"disabled"}>
+      <span class="upper-level-resource-index">${item.number}</span><span class="upper-level-model-copy"><strong>الدرس ${item.number} · ${escapeHtml(lesson.title)}</strong><small dir="ltr">Lektion ${item.number} · Test</small></span>
+      <span class="upper-level-resource-arrow" aria-hidden="true">${allowed?"←":"🔒"}</span></button>`;
+  }).join("");
+  app.innerHTML=pageShell("مستوى B1","Teste","اختبارات الدروس",`<section class="upper-level-detail" dir="rtl">
+    <div class="upper-level-resource-list">${cards}</div>
+  </section>`);
+}
+function renderB1LessonHub(){
+  const no=Number(upperLevelSelectedLessonNo);
+  if(!Number.isInteger(no)||no<1||no>UPPER_LEVEL_KURS_LESSON_COUNT || !getStudentLessonAccess(no-1,"B1",upperLevelSelectedSection)){
+    page="upper-level-section";return render();
+  }
+  const lesson=upperLevelCourseLesson("B1",no);
+  const courseEntry=UPPER_LEVEL_RESOURCE_LISTS.B1.kurs.find(item=>Number(item.number)===no);
+  const germanTitle=String(courseEntry?.title||`Lektion ${no}`);
+  const shortIntro=courseEntry?"المفردات والشرح والتمارين التفاعلية":lesson.description;
+  const test=upperLevelTestLesson(no);
+  const saved=getCourseProgress("B1",no);
+  const percent=courseProgressPercent(saved);
+  const courseAllowed=getStudentLessonAccess(no-1,"B1","kurs");
+  const testAllowed=getStudentLessonAccess(no-1,"B1","teste");
+  const stages=[
+    {id:"kurs",title:"Kurs",arabic:"شرح الدرس",desc:lesson.path?"المفردات والشرح والتمارين التفاعلية":"محتوى الدرس ما زال ما تضافش",icon:"📖",tone:"blue",enabled:courseAllowed&&!!lesson.path,status:!courseAllowed?"مقفل":!lesson.path?"قريباً":saved?.startedAt&&!saved?.completed?"متابعة":"ابدأ الآن",statusIcon:"▶"},
+    {id:"teste",title:"Test",arabic:"اختبار الدرس",desc:test?"راجع ما تعلمته وحل الاختبار التفاعلي":"اختبار هذا الدرس ما زال ما تضافش",icon:"📝",tone:"amber",enabled:testAllowed&&!!test,status:!testAllowed?"مقفل":!test?"قريباً":"ابدأ الاختبار",statusIcon:"✓"}
+  ];
+  const stageMarkup=stages.map(stage=>`
+    <button type="button" class="lesson-detail-stage lesson-detail-stage-${stage.tone} b1-lesson-choice" data-action="b1-lesson-stage" data-stage="${stage.id}" ${stage.enabled?"":"disabled"} aria-label="${stage.title} · ${stage.arabic}">
+      <span class="lesson-detail-stage-icon" aria-hidden="true">${stage.icon}</span>
+      <span class="lesson-detail-stage-copy"><strong>${stage.arabic} · ${stage.title}</strong><small>${stage.desc}</small></span>
+      <span class="lesson-detail-stage-status"><i aria-hidden="true">${stage.enabled?stage.statusIcon:"🔒"}</i>${stage.status}</span>
+      <span class="lesson-detail-stage-arrow" aria-hidden="true">←</span>
+    </button>`).join("");
+  const footerStage=stages.find(stage=>stage.enabled);
+  const content=`
+    <section class="lesson-detail-page b1-lesson-hub" aria-label="محتوى الدرس B1">
+      <header class="lesson-detail-topbar">
+        <button type="button" class="lesson-detail-back" data-action="back" aria-label="رجوع">←</button>
+        <div class="lesson-detail-level-label"><strong>B1</strong><span>مستوى</span></div>
+      </header>
+      <section class="lesson-detail-hero">
+        <div class="lesson-detail-hero-copy">
+          <span class="lesson-detail-hero-badge" dir="ltr">B1.${no}</span>
+          <h1>الدرس ${no}</h1>
+          <h2>${escapeHtml(lesson.title)}</h2>
+          ${germanTitle!==lesson.title?`<p dir="ltr">${escapeHtml(germanTitle)}</p>`:""}
+          <small>${escapeHtml(shortIntro)}</small>
+        </div>
+        <div class="lesson-detail-hero-art" aria-hidden="true">
+          <span class="lesson-detail-art-spark">✦</span>
+          <span class="lesson-detail-art-bubble">Hallo!</span>
+          <span class="lesson-detail-art-topic">${escapeHtml(lesson.icon)}</span>
+        </div>
+      </section>
+      ${lesson.path&&courseAllowed?`
+      <section class="lesson-detail-progress-card" aria-label="تقدمك في الدرس">
+        <div class="lesson-detail-progress-ring"><strong>${percent}%</strong></div>
+        <div class="lesson-detail-progress-copy">
+          <strong>تقدمك في الدرس</strong>
+          <small>${saved?.completed?"تمّ إكمال الكورس ✓":saved?.startedAt?"تقدّمك محفوظ، تقدر تكمل منين وقفتي":"تقدّم الكورس كيتسجل تلقائياً"}</small>
+          <div class="lesson-detail-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div>
+        </div>
+      </section>`:""}
+      <div class="lesson-detail-content-heading"><h2>محتوى الدرس</h2><span aria-hidden="true">▱</span></div>
+      <div class="lesson-detail-stage-list">${stageMarkup}</div>
+      ${footerStage?`<div class="lesson-detail-footer">
+        <button type="button" class="lesson-detail-start" data-action="b1-lesson-stage" data-stage="${footerStage.id}">
+          <span aria-hidden="true">▶</span><strong>${footerStage.id==="teste"?"ابدأ الاختبار":saved?.startedAt&&!saved?.completed?"متابعة الكورس":"ابدأ شرح الدرس"}</strong><i aria-hidden="true">←</i>
+        </button>
+      </div>`:""}
+    </section>`;
+  app.innerHTML=`<div class="student-app lesson-detail-app b1-lesson-detail-app" dir="rtl"><main class="student-main lesson-detail-main">${content}</main></div>`;
+}
+function renderB1TestLesson(){
+  const no=Number(upperLevelSelectedLessonNo);
+  const test=upperLevelTestLesson(no);
+  if(!test||!getStudentLessonAccess(no-1,"B1","teste")){page="upper-level-lesson-hub";return render();}
+  document.documentElement.classList.add("challenge-fullscreen-open");
+  document.body.classList.add("challenge-fullscreen-open");
+  app.innerHTML=`<div class="challenge-fullscreen-shell lesson-section-fullscreen-shell b1-course-host">
+    <header class="b1-course-host-bar"><button type="button" class="b1-host-back" data-action="back" aria-label="رجوع إلى صفحة الدرس" title="رجوع إلى صفحة الدرس">←</button><span>B1 · Lektion ${no} · Test</span></header>
+    <iframe id="b1LessonTestFrame" title="B1 – Lektion ${no} – Test" loading="eager" allow="autoplay; fullscreen"></iframe>
+  </div>`;
+  loadManagedPageIntoFrame(document.getElementById("b1LessonTestFrame"),test.path);
+}
 function renderUpperLevelCourseLesson(){
   const level=upperLevelInfo();
   const no=Math.min(UPPER_LEVEL_KURS_LESSON_COUNT,Math.max(1,Number(upperLevelSelectedLessonNo)||1));
   const lesson=upperLevelCourseLesson(level,no);
+  if(level==="B1"&&!getStudentLessonAccess(no-1,level,"kurs")){page="upper-level-lesson-hub";return render();}
   if(lesson.path){
-    // Future registered lesson pages can reuse the same native fullscreen iframe integration.
+    // Registered lessons share the fullscreen iframe, progress tracking and return navigation.
     document.documentElement.classList.add("challenge-fullscreen-open");
     document.body.classList.add("challenge-fullscreen-open");
     const b1NativeHost=level==="B1";
     app.innerHTML=`<div class="challenge-fullscreen-shell lesson-section-fullscreen-shell${b1NativeHost?" b1-course-host":""}">
-      ${b1NativeHost?`<header class="b1-course-host-bar"><a id="b1HostBack" class="b1-host-back" href="#return=b1-kurs" aria-label="رجوع إلى قائمة دروس B1" title="رجوع إلى دروس B1">←</a><span>B1 · Lektion ${no}</span></header>`:""}
+      ${b1NativeHost?`<header class="b1-course-host-bar"><a id="b1HostBack" class="b1-host-back" href="#return=b1-kurs" aria-label="رجوع إلى صفحة الدرس" title="رجوع إلى صفحة الدرس">←</a><span>B1 · Lektion ${no}</span></header>`:""}
       <iframe id="upperLevelCourseFrame" title="${escapeHtml(`${level} · Lektion ${no}`)}" loading="eager" allow="autoplay; fullscreen"></iframe>
     </div>`;
     const hostBack=document.getElementById("b1HostBack");
@@ -2341,13 +2454,18 @@ function prepareUpperLevelKursReturn(level){
   page="upper-level-section";
 }
 function returnToUpperLevelKurs(level){
+  const returnToHub=level==="B1" && page==="upper-level-course-lesson";
+  const sourceSection=upperLevelSelectedSection;
   prepareUpperLevelKursReturn(level);
+  if(returnToHub){upperLevelSelectedSection=sourceSection;page="upper-level-lesson-hub";}
   render();
 }
 function renderUpperLevelSection(){
   const level=upperLevelInfo();
   const section=UPPER_LEVEL_SECTIONS.find(item=>item.id===upperLevelSelectedSection)||UPPER_LEVEL_SECTIONS[0];
   const resources=UPPER_LEVEL_RESOURCE_LISTS[level]?.[section.id]||[];
+
+  if(level==="B1" && section.id==="teste")return renderB1TestList();
 
   if(section.id==="training"){
     const skillCards=UPPER_LEVEL_TRAINING_SKILLS.map((skill,index)=>`
@@ -2761,7 +2879,7 @@ function launchPendingCourse(mode){
   Runs inside same-origin lesson documents after they load. The back control is
   part of the lesson's own header, not a fixed button outside its content. */
 function addLessonInternalBackButton(doc,level,no){
-  if(!doc?.body || doc.getElementById("deutschLessonInternalBack")) return;
+  if(!doc?.body || doc.getElementById("deutschLessonBackStyle")) return;
   const header=doc.querySelector("main > header,.shell > header,.wrap > header,.app > header,body > header,.top,.header");
   const parent=header || doc.querySelector("main,.shell,.wrap,.app") || doc.body;
   const button=doc.createElement("button");
@@ -2777,15 +2895,17 @@ function addLessonInternalBackButton(doc,level,no){
     page=["B1","B2"].includes(level)?"upper-level-section":(level==="A2"?"a2-lesson-html":(lessonSectionReturnPage||"lesson-hub"));
     render();
   });
-  // B1 L1/L2 already include a native arrow. Reuse it as the exit control
-  // rather than inserting a duplicate back button.
+  // B1 lessons 1–6 all use the host's persistent back arrow when embedded.
+  // Standalone lessons keep their own exit buttons and other levels are unchanged.
+  const b1HostBack=level==="B1" && !!document.getElementById("b1HostBack");
   const nativeB1Back=level==="B1" && doc.querySelector("#deutschLessonInternalExit[data-b1-back]");
-  if(!nativeB1Back && header){
+  const useSingleB1Back=b1HostBack || nativeB1Back;
+  if(!useSingleB1Back && header){
     // Keep both navigation actions together at the right of the title.
     const nativeExit=doc.getElementById("deutschLessonInternalExit");
     if(nativeExit?.parentElement===header) header.insertBefore(button,nativeExit);
     else header.appendChild(button);
-  } else if(!nativeB1Back) parent.insertBefore(button,parent.firstChild);
+  } else if(!useSingleB1Back) parent.insertBefore(button,parent.firstChild);
   // Apps that don't have a standard header get their own in-page row.
   if(!header)button.classList.add("deutsch-lesson-back-no-header");
 
@@ -2800,7 +2920,7 @@ function addLessonInternalBackButton(doc,level,no){
     if(header) header.appendChild(exitButton);
     else parent.insertBefore(exitButton,button.nextSibling);
   }
-  if(nativeB1Back && document.getElementById("b1HostBack"))exitButton.hidden=true;
+  if(b1HostBack)exitButton.hidden=true;
   exitButton.setAttribute("aria-label","الخروج من الدرس والرجوع إلى قائمة الدروس مع حفظ التقدم");
   exitButton.addEventListener("click",event=>{
     // Capturing also takes precedence over the standalone-page fallback.
@@ -2832,6 +2952,7 @@ function addLessonInternalBackButton(doc,level,no){
       background:#fff8f8;color:#a12c36;font-family:Tahoma,Arial,sans-serif;
       font-size:13px;font-weight:700;box-shadow:0 3px 10px #9d33330a;
       cursor:pointer;direction:rtl;position:relative;z-index:2}
+    #deutschLessonInternalExit[hidden],#deutschLessonInternalBack[hidden]{display:none!important}
     #deutschLessonInternalExit:hover{background:#ffebed;border-color:#e5a4a9}
     #deutschLessonInternalExit:focus-visible{outline:3px solid #efac4e;outline-offset:2px}
     #deutschLessonInternalExit.deutsch-lesson-back-no-header{display:flex;margin:10px auto 10px 12px}
@@ -4370,7 +4491,7 @@ function renderCompetition(){
       :!allowedCompetitionLevels.length
         ?"الإدارة ما فتحت حتى مستوى للمنافسة فالمجموعة ديالك."
         :!selectedCompetitionLevelHasBank
-          ?`المستوى ${competitionSelectedLevel} مفتوح للمجموعة ديالك، ولكن بنك أسئلة المنافسة ديالو مازال ما تضافش. حالياً بنوك المنافسة المتوفرة هي A1 وA2.`
+          ?`المستوى ${competitionSelectedLevel} مفتوح للمجموعة ديالك، ولكن بنك أسئلة المنافسة ديالو مازال ما تضافش. حالياً بنوك المنافسة المتوفرة هي A1 وA2 وB1.`
           :"";
   const competitionLevelCanPlay=selectedCompetitionLevelAllowed&&selectedCompetitionLevelHasBank;
   // Selection is user-controlled: do not automatically re-check L1/the last lesson.
@@ -4425,7 +4546,7 @@ function renderCompetition(){
       <div><strong>${escapeHtml((record.lessonNames||[]).join(" · ")||"اختبار شخصي")}</strong><small>${Number(record.attempts)||0} محاولات · ${Number(record.totalQuestions)||Number(record.questionCount)||0} سؤال</small></div>
       <b>${Number(record.bestScore)||0} نقطة</b>
     </div>`).join("");
-  const competitionSourceHint=competitionSelectedLevel==="A2"?"📘 A2: الأسئلة مستخرجة من التمارين التطبيقية الأصلية للدروس 2–10.":"📘 A1: الأسئلة من بنك اختبارات الدروس والتمارين الإضافية الأصلية.";
+  const competitionSourceHint=competitionSelectedLevel==="B1"?"📘 B1: اختبارات Lektion 1–4 · 16 نوع تمرين قابل للتصحيح الآلي لكل درس.":competitionSelectedLevel==="A2"?"📘 A2: الأسئلة مستخرجة من التمارين التطبيقية الأصلية للدروس 2–10.":"📘 A1: الأسئلة من بنك اختبارات الدروس والتمارين الإضافية الأصلية.";
   const selfInfoCard=`
     <section class="competition-card competition-self-info-card">
       <div class="competition-card-heading"><span>🎯</span><div><h3>أفضل نتائجك</h3><p>تتسجل تلقائياً وكتقدر تحسنها فكل محاولة</p></div></div>
@@ -4510,17 +4631,19 @@ function renderCompetition(){
   app.innerHTML=pageShell("تحدّى وتعلّم","المنافسة بين التلاميذ","تنافس فردياً أو مع مجموعة، وتدرّب على اختبارات الدروس واجمع النقاط.",`<div class="competition-setup-view">${content}</div>`);
 }
 
-function competitionNormalizeExerciseAnswer(value){
-  return String(value??"").toLowerCase().normalize("NFD")
+function competitionNormalizeExerciseAnswer(value,level){
+  let text=String(value??"").toLowerCase();
+  if(level==="B1")text=text.normalize("NFC").replace(/ä/g,"ae").replace(/ö/g,"oe").replace(/ü/g,"ue");
+  return text.normalize("NFD")
     .replace(/[\u0300-\u036f]/g,"").replace(/ß/g,"ss")
     .replace(/\s+([.,!?;:])/g,"$1").replace(/[.,!?;:؛،؟]/g,"")
     .replace(/\s+/g," ").trim();
 }
 function competitionResolveExerciseText(question,value){
-  const answer=competitionNormalizeExerciseAnswer(value);
+  const answer=competitionNormalizeExerciseAnswer(value,question?.level);
   if(!answer)return null;
   const options=Array.isArray(question?.options)?question.options:[];
-  const match=options.findIndex(option=>competitionNormalizeExerciseAnswer(option)===answer);
+  const match=options.findIndex(option=>competitionNormalizeExerciseAnswer(option,question?.level)===answer);
   if(match>=0)return match;
   const invalid=Number(question?.invalidIndex);
   return Number.isInteger(invalid)&&invalid>=0&&invalid<options.length?invalid:0;
@@ -4533,6 +4656,12 @@ function competitionUpdateExerciseSubmitButton(){
     const index=Number(card.dataset.questionIndex);
     return !Number.isInteger(competitionExerciseSelections[index]);
   });
+}
+function competitionReadingMarkup(item){
+  return item?.readingText?`<div class="competition-reading-paper" dir="ltr" lang="de">${escapeHtml(item.readingText)}</div>`:"";
+}
+function competitionListeningMarkup(item){
+  return item?.audioText?`<button type="button" class="competition-listen-btn" data-action="competition-listen" data-text="${escapeHtml(item.audioText)}" aria-label="Hörtext anhören">🔊 استمع · Anhören</button>`:"";
 }
 function competitionRenderExerciseItem(item,index,alreadyAnswered,disabled){
   const type=item.exerciseType||"choice";
@@ -4566,7 +4695,7 @@ function competitionRenderExerciseItem(item,index,alreadyAnswered,disabled){
   const promptClass=type==="article"?"competition-uebung-prompt article":type==="matching"?"competition-uebung-prompt matching":"competition-uebung-prompt";
   const extra=type==="scramble"&&item.scramble?`<div class="competition-scramble-hint">${escapeHtml(item.scramble)}</div>`:"";
   return `<div class="competition-uebung-item ${type==="sentence"?"sentence":""} ${type==="matching"?"matching":""}" data-question-index="${index}">
-    <div class="${promptClass}" dir="auto">${escapeHtml(item.prompt)}</div>${note}${extra}${control}
+    <div class="${promptClass}" dir="auto">${escapeHtml(item.prompt)}</div>${competitionListeningMarkup(item)}${note}${extra}${control}
   </div>`;
 }
 
@@ -4659,6 +4788,7 @@ function renderCompetitionRoom(){
         <div class="competition-question-progress"><span style="width:${Math.round((serverDone/Math.max(total,1))*100)}%"></span></div>
         <div class="competition-uebung-heading"><h3>${heading}</h3><span>${question.exerciseNumber?`ÜBUNG ${question.exerciseNumber}`:"ÜBUNG"}</span></div>
         ${instruction}
+        ${competitionReadingMarkup(question)}
         <div class="competition-uebung-grid">${panels}</div>
         ${result}
       `;
@@ -4672,7 +4802,9 @@ function renderCompetitionRoom(){
       quizMarkup=`
         <div class="competition-question-top"><span>السؤال ${competitionQuestionIndex+1} من ${total}</span><span>${escapeHtml(question.lessonName||"الدرس")}</span></div>
         <div class="competition-question-progress"><span style="width:${Math.round((competitionQuestionIndex/Math.max(total,1))*100)}%"></span></div>
-        <h3 class="competition-question-title" dir="ltr">${escapeHtml(question.prompt)}</h3>
+        ${competitionReadingMarkup(question)}
+        <h3 class="competition-question-title" dir="auto">${escapeHtml(question.prompt)}</h3>
+        ${competitionListeningMarkup(question)}
         <div class="competition-answer-grid">${options}</div>
         ${feedback}${next}
       `;
@@ -4774,6 +4906,7 @@ function renderCompetitionSelfChallenge(){
       <div class="competition-question-progress"><span style="width:${progress}%"></span></div>
       <div class="competition-uebung-heading"><h3>${heading}</h3><span>${question.exerciseNumber?`ÜBUNG ${question.exerciseNumber}`:"ÜBUNG"}</span></div>
       ${instruction}
+      ${competitionReadingMarkup(question)}
       <div class="competition-uebung-grid">${panels}</div>
       ${result}`;
   }else if(question){
@@ -4786,7 +4919,9 @@ function renderCompetitionSelfChallenge(){
     quizMarkup=`
       <div class="competition-question-top"><span>السؤال ${competitionQuestionIndex+1} من ${total}</span><span>${escapeHtml(question.lessonName||"الدرس")}</span></div>
       <div class="competition-question-progress"><span style="width:${progress}%"></span></div>
-      <h3 class="competition-question-title" dir="ltr">${escapeHtml(question.prompt)}</h3>
+      ${competitionReadingMarkup(question)}
+        <h3 class="competition-question-title" dir="auto">${escapeHtml(question.prompt)}</h3>
+        ${competitionListeningMarkup(question)}
       <div class="competition-answer-grid">${options}</div>
       ${feedback}${next}`;
   }
@@ -5714,45 +5849,119 @@ function renderLogin(){
   </main>`;
 }
 function setLoginMessage(message){ const node=document.getElementById("loginMessage"); if(node) node.textContent=message; }
-async function loginFromForm(){
-  const email=(document.getElementById("loginEmail")?.value || "").trim().toLowerCase();
-  const password=document.getElementById("loginPassword")?.value || "";
-  if(!email || !password){ setLoginMessage("Bitte E-Mail und Passwort eingeben."); return; }
-  if(!firebaseReady){ setLoginMessage("Firebase ist nicht verbunden. Bitte Internet und Firebase-Konfiguration prüfen."); return; }
-  setLoginMessage("Anmeldung läuft …");
-  try {
-    const credential = await firebaseAuth.signInWithEmailAndPassword(email, password);
-    const uid = credential.user.uid;
-    const adminSnap = await firebaseDb.ref(`${DEUTSCH_A1_PATH}/admins/${uid}`).once("value");
-    if (adminSnap.val() === true) {
-      currentUser = {id:uid, role:"admin", name:"Administrator", email:credential.user.email || email};
+function firebaseLoginErrorMessage(error){
+  const code=String(error?.code||"");
+  const messages={
+    "student-not-allowed":"هاد الحساب غير موجود أو معطّل. تواصل مع الإدارة.",
+    "auth/invalid-credential":"البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+    "auth/invalid-login-credentials":"البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+    "auth/user-not-found":"هاد الحساب غير موجود.",
+    "auth/wrong-password":"البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+    "auth/user-disabled":"هاد الحساب معطّل من Firebase.",
+    "auth/too-many-requests":"محاولات كثيرة. عاود من بعد.",
+    "auth/network-request-failed":"تعذر الاتصال بـ Firebase. تحقق من الإنترنت.",
+    "auth/operation-not-allowed":"تسجيل الدخول بالبريد الإلكتروني غير مفعل فـ Firebase.",
+    "auth/unauthorized-domain":"الدومين ديال الموقع غير مسموح به فـ Firebase Authentication.",
+    "permission-denied":"Firebase Rules منعات قراءة معلومات الحساب. تواصل مع الإدارة.",
+    "PERMISSION_DENIED":"Firebase Rules منعات قراءة معلومات الحساب. تواصل مع الإدارة.",
+    "session-changed":"تبدلات جلسة الدخول. عاود المحاولة."
+  };
+  if(messages[code])return messages[code];
+  if(/permission[ _-]?denied/i.test(String(error?.message||"")))return messages["permission-denied"];
+  return "تعذّر تسجيل الدخول أو تحميل الحساب من Firebase. "+(code?"("+code+")":"راجع الاتصال ورسالة الخطأ في Console.");
+}
+function invalidateFirebaseSession(){
+  firebaseSessionGeneration++;
+  firebaseSessionJob=null;
+}
+function clearFirebaseSessionView(){
+  stopAdminResultsRealtimeSync();
+  stopStudentGroupTasksRealtimeSync();
+  if(activityTimer){window.clearInterval(activityTimer);activityTimer=null;}
+  competitionVerifiedAccess=null;competitionAccessOwner="";competitionAccessRequest=null;competitionAccessState="idle";
+  currentUser=null;currentStudentProfile=null;currentStudentGroup=null;page="login";
+}
+function loadFirebaseAuthenticatedSession(authUser){
+  const uid=String(authUser?.uid||"");
+  if(!firebaseReady||!uid||firebaseAuth.currentUser?.uid!==uid){
+    return Promise.reject(Object.assign(new Error("Firebase session changed"),{code:"session-changed"}));
+  }
+  // signInWithEmailAndPassword and onAuthStateChanged may run at the same time.
+  // They MUST await the same session job, rather than loading and rendering twice.
+  if(firebaseSessionJob?.uid===uid)return firebaseSessionJob.promise;
+  const generation=++firebaseSessionGeneration;
+  const checkCurrent=()=>{
+    if(generation!==firebaseSessionGeneration||firebaseAuth.currentUser?.uid!==uid)
+      throw Object.assign(new Error("Firebase session changed"),{code:"session-changed"});
+  };
+  const promise=(async()=>{
+    const adminSnap=await firebaseDb.ref(`${DEUTSCH_A1_PATH}/admins/${uid}`).once("value");
+    checkCurrent();
+    if(adminSnap.val()===true){
+      currentStudentProfile=null;currentStudentGroup=null;
+      currentUser={id:uid,role:"admin",name:"Administrator",email:authUser.email||""};
       await loadDeutschA1Data();
-      page="admin"; render(); return;
+      checkCurrent();
+      page="admin";render();
+      return currentUser;
     }
-    const profileSnap = await firebaseDb.ref(`${DEUTSCH_A1_PATH}/users/${uid}`).once("value");
-    const profile = profileSnap.val();
-    if (!profile || profile.active === false || profile._systemPlaceholder) {
+    const profileSnap=await firebaseDb.ref(`${DEUTSCH_A1_PATH}/users/${uid}`).once("value");
+    checkCurrent();
+    const profile=profileSnap.val();
+    if(!profile||profile.active===false||profile._systemPlaceholder){
+      // Never allow an unregistered or disabled Firebase account to enter.
       await firebaseAuth.signOut();
-      setLoginMessage("Dieses Schülerkonto wurde nicht gefunden oder ist deaktiviert.");
-      return;
+      throw Object.assign(new Error("Student account is missing or inactive"),{code:"student-not-allowed"});
     }
-    currentStudentProfile = profile;
-    currentUser = {id:uid, role:"student", name:profile.name || email, email:profile.email || email};
-    localStorage.setItem("deutsch_a1_session_v1", JSON.stringify({id:uid, role:"student"}));
+    currentStudentProfile=profile;
+    currentUser={id:uid,role:"student",name:profile.name||authUser.email||"",email:profile.email||authUser.email||""};
+    try{localStorage.setItem("deutsch_a1_session_v1",JSON.stringify({id:uid,role:"student"}));}catch(cacheError){console.warn("Session cache unavailable:",cacheError);}
     await loadDeutschA1Data();
-    await recordStudentLogin(uid);
+    checkCurrent();
     startStudentActivityTracking();
-    if(!applyTabFromHash()) page="home"; render();
-  } catch(error) {
-    console.error(error);
-    const messages = {
-      "auth/invalid-credential":"E-Mail oder Passwort ist falsch.",
-      "auth/user-not-found":"Dieses Konto wurde nicht gefunden.",
-      "auth/wrong-password":"E-Mail oder Passwort ist falsch.",
-      "auth/too-many-requests":"Zu viele Versuche. Bitte später erneut versuchen.",
-      "auth/network-request-failed":"Keine Internetverbindung."
-    };
-    setLoginMessage(messages[error.code] || ("Anmeldung fehlgeschlagen: " + (error.message || error.code)));
+    if(!consumeLesson8GrammarReturn()&&!lesson8GrammarReturnApplied&&!applyTabFromHash())page="home";
+    render();
+    return currentUser;
+  })();
+  const job={uid,promise};
+  firebaseSessionJob=job;
+  promise.catch(()=>{
+    if(firebaseSessionJob===job)firebaseSessionJob=null;
+  });
+  return promise;
+}
+async function loginFromForm(){
+  if(firebaseLoginBusy)return;
+  const email=(document.getElementById("loginEmail")?.value||"").trim().toLowerCase();
+  const password=document.getElementById("loginPassword")?.value||"";
+  if(!email||!password){setLoginMessage("دخل البريد الإلكتروني وكلمة المرور.");return;}
+  if(!firebaseReady){setLoginMessage("Firebase ما متصلش. تحقق من الإنترنت وتحميل Firebase SDK، ثم حدّث الصفحة.");return;}
+  firebaseLoginBusy=true;
+  const submit=document.querySelector("#loginForm button[type=submit]");
+  if(submit)submit.disabled=true;
+  setLoginMessage("جاري تسجيل الدخول عبر Firebase…");
+  try{
+    const credential=await firebaseAuth.signInWithEmailAndPassword(email,password);
+    setLoginMessage("جاري تحميل الحساب…");
+    const user=await loadFirebaseAuthenticatedSession(credential.user);
+    if(user?.role==="student"&&firebaseAuth.currentUser?.uid===user.id){
+      // A failed/slow analytics write is not an authentication failure.
+      Promise.resolve().then(()=>recordStudentLogin(user.id)).catch(error=>console.warn("Firebase login activity:",error));
+    }
+  }catch(error){
+    console.error("Firebase login:",error);
+    if(error?.code!=="session-changed"||!currentUser){
+      if(currentUser||!document.getElementById("loginForm")){
+        invalidateFirebaseSession();
+        clearFirebaseSessionView();
+        renderLogin();
+      }
+      setLoginMessage(firebaseLoginErrorMessage(error));
+    }
+  }finally{
+    firebaseLoginBusy=false;
+    const button=document.querySelector("#loginForm button[type=submit]");
+    if(button)button.disabled=false;
   }
 }
 function generatePassword(length=12){
@@ -9284,6 +9493,7 @@ function renderStudentResults(){
   app.innerHTML=`<div class="student-results-promo">${studentLayout(content,"progress")}${fullscreenTool}</div>`;
 }
 function logout(){
+  invalidateFirebaseSession();
   competitionVerifiedAccess=null;competitionAccessOwner="";competitionAccessRequest=null;competitionAccessState="idle";
   demoMode = false;
   stopAdminResultsRealtimeSync();
@@ -9534,8 +9744,8 @@ function loadManagedPageIntoFrame(frame,path){
       // Cache-bust the HTML too, not just index/app.js. Otherwise a browser
       // can still execute an older stage-1-only course file.
       address.searchParams.set("deutsch-resume-v","8_20261118");
-      if(level==="B1" && (no===1 || no===2)){
-        address.searchParams.set("b1-back","v4");
+      if(level==="B1"){
+        address.searchParams.set("b1-back","v5");
         if(document.getElementById("b1HostBack"))address.searchParams.set("b1-host-back","1");
       }
       targetUrl=address.href;
@@ -11418,12 +11628,22 @@ function render(){
     }
     const requiredLevel=studentPageLevelRequirement();
     if(requiredLevel && !getStudentLevelAccess(requiredLevel)){
+      if(page==="upper-level-test-lesson"||page==="upper-level-course-lesson"){
+        saveActiveCourseBeforeExit();
+        document.documentElement.classList.remove("challenge-fullscreen-open");
+        document.body.classList.remove("challenge-fullscreen-open");
+      }
       page="learn-hub";
       showToast(`المستوى ${requiredLevel} مقفل حالياً من الإدارة.`);
       return renderLearnHub();
     }
     const requiredSection=studentPageSectionRequirement();
     if(requiredLevel && requiredSection && !getStudentSectionAccess(requiredLevel,requiredSection)){
+      if(page==="upper-level-test-lesson"||page==="upper-level-course-lesson"){
+        saveActiveCourseBeforeExit();
+        document.documentElement.classList.remove("challenge-fullscreen-open");
+        document.body.classList.remove("challenge-fullscreen-open");
+      }
       page="upper-level-home";
       showToast(`قسم ${requiredSection} مقفل حالياً من الإدارة.`);
       return renderUpperLevelHome();
@@ -11444,6 +11664,8 @@ function render(){
   if(page==="a2-level-home") return renderA2LevelHome();
   if(page==="upper-level-home") return renderUpperLevelHome();
   if(page==="upper-level-section") return renderUpperLevelSection();
+  if(page==="upper-level-lesson-hub") return renderB1LessonHub();
+  if(page==="upper-level-test-lesson") return renderB1TestLesson();
   if(page==="upper-level-course-lesson") return renderUpperLevelCourseLesson();
   if(page==="upper-level-training-skill") return renderUpperLevelTrainingSkill();
   if(page==="upper-level-muendlich-subsection") return renderUpperLevelMuendlichSubsection();
@@ -11493,6 +11715,12 @@ function back(){
   else if(page==="a2-level-home") page="learn-hub";
   else if(page==="upper-level-home") page="learn-hub";
   else if(page==="upper-level-section") page="upper-level-home";
+  else if(page==="upper-level-lesson-hub") page="upper-level-section";
+  else if(page==="upper-level-test-lesson"){
+    document.documentElement.classList.remove("challenge-fullscreen-open");
+    document.body.classList.remove("challenge-fullscreen-open");
+    page="upper-level-lesson-hub";
+  }
   else if(page==="upper-level-course-lesson"){
     return returnToUpperLevelKurs(activeCourseFrame?.level||upperLevelInfo());
   }
@@ -12013,6 +12241,7 @@ document.addEventListener("click",function(event){
     }
     return;
   }
+  else if(action==="competition-listen"){speak(String(el.dataset.text||""));return;}
   else if(action==="competition-answer"){submitCompetitionChoice(Number(el.dataset.option));return;}
   else if(action==="competition-exercise-choice"){
     const index=Number(el.dataset.questionIndex),option=Number(el.dataset.option);
@@ -12133,12 +12362,32 @@ document.addEventListener("click",function(event){
     if(!getStudentLevelAccess(level) || !getStudentSectionAccess(level,"kurs") || !getStudentLessonAccess(no-1,level)){showToast("هاد الدرس مقفل حالياً من طرف الإدارة.");return;}
     upperLevelSelectedSection="kurs";
     upperLevelSelectedLessonNo=no;
+    if(level==="B1"){page="upper-level-lesson-hub";render();return;}
     const lesson=upperLevelCourseLesson(level,no);
     if(lesson.path){
       askCourseResume(level,no,()=>{page="upper-level-course-lesson";render();});
     }else{
       page="upper-level-course-lesson";
       render();
+    }
+    return;
+  }
+  else if(action==="b1-test-open-lesson"){
+    const no=Number(el.dataset.lessonNo);
+    if(upperLevelInfo()!=="B1"||!upperLevelTestLesson(no)||!getStudentLessonAccess(no-1,"B1","teste"))return;
+    upperLevelSelectedSection="teste";upperLevelSelectedLessonNo=no;page="upper-level-lesson-hub";render();return;
+  }
+  else if(action==="b1-lesson-stage"){
+    if(page!=="upper-level-lesson-hub"||upperLevelInfo()!=="B1")return;
+    const no=Number(upperLevelSelectedLessonNo);
+    const stage=el.dataset.stage;
+    if(!["kurs","teste"].includes(stage)||!getStudentLessonAccess(no-1,"B1",stage)){
+      showToast("هاد القسم مقفل حالياً من طرف الإدارة.");return;
+    }
+    if(stage==="kurs"&&upperLevelCourseLesson("B1",no).path){
+      askCourseResume("B1",no,()=>{page="upper-level-course-lesson";render();});
+    }else if(stage==="teste"&&upperLevelTestLesson(no)){
+      page="upper-level-test-lesson";render();
     }
     return;
   }
@@ -13215,38 +13464,49 @@ window.addEventListener("pageshow",()=>{
 });
 
 async function bootDeutschA1(){
-  // All access now requires a real Firebase-authenticated student or administrator account.
-  // Local file previews and the former Sara demo account are intentionally disabled.
-  if (!firebaseReady) { renderLogin(); setLoginMessage("Firebase konnte nicht initialisiert werden."); return; }
-  firebaseAuth.onAuthStateChanged(async authUser => {
-    if (!authUser) {
-      stopAdminResultsRealtimeSync();
-      currentUser = null; page = "login"; render(); return;
+  // Use the original Firebase Authentication project and database; no anonymous/demo/offline login.
+  // Keep index.html unchanged: draw the sign-in form from app.js immediately,
+  // even if the first Firebase auth-state callback is slow.
+  renderLogin();
+  if(!firebaseReady){setLoginMessage("Firebase ما قدرش يبدا. تحقق من الإنترنت وتحميل ملفات Firebase SDK.");return;}
+  const initialMessage="جاري التحقق من الاتصال بـ Firebase…";
+  setLoginMessage(initialMessage);
+  let initialAuthPending=true;
+  const initialTimer=window.setTimeout(()=>{
+    if(initialAuthPending&&!firebaseLoginBusy){
+      setLoginMessage("الاتصال بـ Firebase تأخر. تحقق من الإنترنت ثم جرّب تسجيل الدخول.");
     }
-    try {
-      const uid = authUser.uid;
-      const adminSnap = await firebaseDb.ref(`${DEUTSCH_A1_PATH}/admins/${uid}`).once("value");
-      if (adminSnap.val() === true) {
-        currentUser = {id:uid, role:"admin", name:"Administrator", email:authUser.email || ""};
-        await loadDeutschA1Data(); page="admin"; render(); return;
-      }
-      const profileSnap = await firebaseDb.ref(`${DEUTSCH_A1_PATH}/users/${uid}`).once("value");
-      const profile = profileSnap.val();
-      if (!profile || profile.active === false || profile._systemPlaceholder) {
-        await firebaseAuth.signOut(); currentUser=null; page="login"; render();
-        setLoginMessage("Dieses Schülerkonto wurde nicht gefunden oder ist deaktiviert."); return;
-      }
-      currentStudentProfile = profile;
-      currentUser = {id:uid, role:"student", name:profile.name || authUser.email, email:profile.email || authUser.email};
-      localStorage.setItem("deutsch_a1_session_v1", JSON.stringify({id:uid, role:"student"}));
-      await loadDeutschA1Data();
-      startStudentActivityTracking();
-      if(!consumeLesson8GrammarReturn() && !lesson8GrammarReturnApplied && !applyTabFromHash()) page="home";
-      render();
-    } catch(error) {
-      console.error(error); currentUser=null; page="login"; render();
-      setLoginMessage("Daten konnten nicht geladen werden. Bitte Firebase Rules prüfen: "+error.message);
+  },12000);
+  firebaseAuth.onAuthStateChanged(authUser=>{
+    const firstEvent=initialAuthPending;
+    initialAuthPending=false;
+    window.clearTimeout(initialTimer);
+    if(!authUser){
+      invalidateFirebaseSession();
+      clearFirebaseSessionView();
+      // Do not discard the credentials typed while Firebase was initializing.
+      if(!document.getElementById("loginForm"))renderLogin();
+      else if(firstEvent&&!firebaseLoginBusy)setLoginMessage("");
+      return;
     }
+    if(!firebaseLoginBusy)setLoginMessage("جاري تحميل الحساب من Firebase…");
+    loadFirebaseAuthenticatedSession(authUser).catch(error=>{
+      console.error("Firebase auth state:",error);
+      if(firebaseLoginBusy)return; // The form reports its own error once.
+      if(error?.code==="session-changed")return;
+      invalidateFirebaseSession();
+      clearFirebaseSessionView();
+      renderLogin();
+      setLoginMessage(firebaseLoginErrorMessage(error));
+    });
+  },error=>{
+    initialAuthPending=false;
+    window.clearTimeout(initialTimer);
+    console.error("Firebase auth observer:",error);
+    invalidateFirebaseSession();
+    clearFirebaseSessionView();
+    renderLogin();
+    setLoginMessage(firebaseLoginErrorMessage(error));
   });
 }
 bootDeutschA1();
