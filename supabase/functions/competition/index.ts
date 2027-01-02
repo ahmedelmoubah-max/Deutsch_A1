@@ -70,7 +70,8 @@ async function getStudentProfile(uid: string, token: string) {
   return profile;
 }
 // Check the same course permissions as the group editor, using the current Firebase data.
-// Never silently ignore a failed group read or let an individual override reopen a locked lesson.
+// B1 follows the course entitlement for this account, including explicit student overrides.
+// A1/A2 retain their existing group-lock behavior. Level and competition switches remain authoritative.
 function competitionLevelPermitted(profile: any, group: any, level: string) {
   return Boolean(profile.groupId && group && group.competitionLevelAccess?.[level] === true && group.levelAccess?.[level] !== false && profile.levelAccess?.[level] !== false);
 }
@@ -83,6 +84,11 @@ function competitionLessonPermitted(profile: any, group: any, index: number, lev
   const ownByLevel = profile.lessonAccessByLevel?.[level];
   const ownAccess = Object.prototype.hasOwnProperty.call(ownByLevel || {}, key)
     ? ownByLevel[key] : level === "A1" ? profile.lessonAccess?.[key] : undefined;
+  // B1 course lessons give an explicit per-student lesson setting precedence
+  // over the group's default lesson list. Use the same entitlement here.
+  if (level === "B1" && Object.prototype.hasOwnProperty.call(ownByLevel || {}, key)) {
+    return ownAccess !== false;
+  }
   return groupAccess?.[key] !== false && ownAccess !== false;
 }
 async function assertLessonAccess(profile: any, token: string, lessonIndices: number[], level = "A1") {
@@ -364,6 +370,9 @@ async function handleAction(action: string, body: any, identity: any) {
     const group = profile.groupId ? await firebaseRead(`deutschA1/groups/${encodeURIComponent(String(profile.groupId))}`, identity.token) : null;
     const levels = Object.fromEntries(["A1", "A2", "B1", "B2"].map(level => [level, {
       allowed: competitionLevelPermitted(profile, group, level),
+      // Bank availability is independent of student permissions. This lets
+      // the browser identify an old deployment instead of showing false locks.
+      bankLessons: competitionBankForLevel(level).map(lesson => Boolean(lesson.questions?.length)),
       lessons: competitionBankForLevel(level).map((_: any, index: number) => competitionLessonPermitted(profile, group, index, level)),
     }]));
     return { levels, groupId: profile.groupId || "", groupName: group?.name || "" };

@@ -1353,14 +1353,31 @@ let competitionVerifiedAccess=null;
 let competitionAccessRequest=null;
 let competitionAccessState="idle";
 let competitionAccessOwner="";
+function competitionServerBankReady(level){
+  // The B1 selector must distinguish a missing/older Edge Function bank
+  // from a real lesson restriction. Do not bypass server authorization.
+  if(level!=="B1")return true;
+  if(competitionAccessOwner!==competitionAuthenticatedUid() || !competitionVerifiedAccess)return false;
+  const access=competitionVerifiedAccess.levels?.B1;
+  return Array.isArray(access?.bankLessons) && Array.isArray(access?.lessons)
+    && b1CompetitionTestCatalog.every((lesson,index)=>!lesson.types?.length ||
+      (access.bankLessons[index]===true && typeof access.lessons[index]==="boolean"));
+}
 function competitionLessonAccess(index,level=competitionSelectedLevel){
   const requestedLevel=normalizeGroupCourseLevel(level);
   const lessonIndex=Number(index);
   if(!Number.isInteger(lessonIndex)||lessonIndex<0||!competitionLessonHasBank(lessonIndex,requestedLevel))return false;
+  if(!competitionServerBankReady(requestedLevel))return false;
   return competitionAccessOwner===competitionAuthenticatedUid() && competitionVerifiedAccess?.levels?.[requestedLevel]?.allowed===true && competitionVerifiedAccess.levels[requestedLevel].lessons?.[lessonIndex]===true;
 }
 function competitionPermissionLevel(level){
-  if(competitionAccessOwner===competitionAuthenticatedUid() && competitionVerifiedAccess)return competitionVerifiedAccess.levels?.[level]?.allowed===true;
+  if(competitionAccessOwner===competitionAuthenticatedUid() && competitionVerifiedAccess){
+    const verified=competitionVerifiedAccess.levels?.[level];
+    // Keep the B1 tab visible if locally enabled but absent from an old API.
+    // Lessons and room creation still require fresh server verification.
+    if(level==="B1" && !verified)return getStudentCompetitionLevelAccess(level);
+    return verified?.allowed===true;
+  }
   return getStudentCompetitionLevelAccess(level);
 }
 function competitionAccessDenied(error){
@@ -4470,6 +4487,8 @@ function renderCompetition(){
   }
   const selectedCompetitionLevelAllowed=competitionPermissionLevel(competitionSelectedLevel);
   const selectedCompetitionLevelHasBank=competitionLevelHasQuestionBank(competitionSelectedLevel);
+  const selectedCompetitionServerOutdated=competitionSelectedLevel==="B1" && selectedCompetitionLevelAllowed &&
+    competitionAccessState==="ready" && !competitionServerBankReady("B1");
   if(competitionVerifiedAccess || competitionAccessState==="error")competitionPruneLockedLessons();
   const levelCatalog=competitionCatalogForLevel(competitionSelectedLevel);
   const levelLessons=competitionLessonsForLevel(competitionSelectedLevel);
@@ -4477,11 +4496,12 @@ function renderCompetition(){
     const allowed=competitionPermissionLevel(level);
     const hasBank=competitionLevelHasQuestionBank(level);
     const active=competitionSelectedLevel===level;
-    const status=!allowed?"مقفل من الإدارة":hasBank?"متاح للمنافسة":"المستوى مفتوح · الاختبارات قيد الإضافة";
-    const shortStatus=!allowed?"مقفل":hasBank?"متاح":"قريباً";
+    const serverOutdated=level==="B1" && allowed && competitionAccessState==="ready" && !competitionServerBankReady(level);
+    const status=!allowed?"مقفل من الإدارة":serverOutdated?"خاص تحديث خدمة المنافسة في Supabase":hasBank?"متاح للمنافسة":"المستوى مفتوح · الاختبارات قيد الإضافة";
+    const shortStatus=!allowed?"مقفل":serverOutdated?"تحديث الخدمة":hasBank?"متاح":"قريباً";
     return `<button type="button" class="competition-level-card competition-level-filter ${active?"is-selected":""} ${allowed?"is-open":"is-locked"} ${hasBank?"has-bank":"no-bank"}" data-action="competition-level" data-level="${level}" ${allowed?"":"disabled"} aria-pressed="${active}" aria-label="فلتر مستوى ${level}: ${status}" title="${status}">
       <strong class="competition-level-filter-code">${level}</strong>
-      <span class="competition-level-filter-status">${allowed?(hasBank?"✓ ":"◷ "):"🔒 "}${shortStatus}</span>
+      <span class="competition-level-filter-status">${allowed?(hasBank&&!serverOutdated?"✓ ":"◷ "):"🔒 "}${shortStatus}</span>
     </button>`;
   }).join("");
   const competitionLevelNotice=!currentStudentProfile?.groupId
@@ -4500,7 +4520,7 @@ function renderCompetition(){
     const hasBank=Boolean(levelCatalog[index]?.types?.length);
     const selected=competitionSelectedLessons.includes(index);
     const disabled=!allowed||!hasBank;
-    return `<button type="button" class="competition-lesson-chip ${selected?"selected":""} ${disabled?"locked":""} ${hasBank?"":"no-bank"}" data-action="competition-lesson" data-lesson="${index}" ${disabled?"disabled":""} title="${!hasBank?"التمارين التطبيقية لهذا الدرس غير متوفرة بعد":!allowed?"الدرس مقفول حسب صلاحيات المجموعة":"الدرس متاح"}" aria-pressed="${selected}">
+    return `<button type="button" class="competition-lesson-chip ${selected?"selected":""} ${disabled?"locked":""} ${hasBank?"":"no-bank"}" data-action="competition-lesson" data-lesson="${index}" ${disabled?"disabled":""} title="${!hasBank?"التمارين التطبيقية لهذا الدرس غير متوفرة بعد":selectedCompetitionServerOutdated?"خاص نشر النسخة المحدثة من خدمة المنافسة":!allowed?"الدرس مقفول حسب صلاحيات الحساب أو المجموعة":"الدرس متاح"}" aria-pressed="${selected}">
       <span class="competition-lesson-check">${disabled?"🔒":selected?"✓":""}</span><strong>L${index+1}</strong><small>${escapeHtml(competitionLessonName(index,competitionSelectedLevel))}</small>
     </button>`;
   }).join(""):"";
@@ -4573,6 +4593,7 @@ function renderCompetition(){
         </div>
         <div class="competition-field-head"><strong>اختار الدروس</strong><small>ضغط مرة باش تختار، ومرة ثانية باش تحيد المارك</small></div>
         ${competitionAccessState!=="ready"&&!competitionVerifiedAccess?`<p class="competition-access-notice" role="status">${competitionAccessState==="error"?"تعذّر تحديث صلاحيات الدروس. حاول التحديث.":"جاري التحقق من الدروس المتاحة…"} ${competitionAccessState==="error"?'<button type="button" data-action="competition-access-refresh">تحديث</button>':""}</p>`:""}
+        ${selectedCompetitionServerOutdated?`<p class="competition-access-notice" role="status">بنك B1 موجود فالموقع، ولكن خدمة المنافسة في Supabase ما كتأكدش توفره. خاص الإدارة تنشر النسخة الجديدة من Edge Function (competition). <button type="button" data-action="competition-access-refresh">تحديث</button></p>`:""}
         <div class="competition-lesson-grid">${lessonsMarkup}</div>
         <p class="competition-source-hint">${escapeHtml(competitionSourceHint)}</p>
         ${typePanel}
@@ -7480,7 +7501,7 @@ function renderAdmin(){
         </label>`;
       }).join("")}
     </div>
-    <p class="admin-note">كل مجموعة عندها إعداد مستقل. المنافسة كتسمح فقط بالدروس المفتوحة فإعدادات المجموعة أسفله، وبشرط يكون المستوى مفتوح للدراسة والمنافسة. أي درس مقفول ما يمكنش اختياره أو الانضمام لمنافسة فيه.</p>
+    <p class="admin-note">كل مجموعة عندها إعداد مستقل. المنافسة كتستعمل صلاحيات الدروس ديال المجموعة والحساب، وبشرط يكون المستوى مفتوح للدراسة والمنافسة. فـ B1 كيتطبق اختيار الدروس الخاص بالحساب إلا كان محدد، بحال فـ Kurs.</p>
   </section>`;
   const groupLessonPanels=GROUP_COURSE_LEVELS.map(level=>{
     const isOpen=level===currentGroupLevel;
